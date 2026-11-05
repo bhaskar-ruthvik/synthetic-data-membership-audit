@@ -1,0 +1,10 @@
+# Small end-to-end config for development on a laptop.
+name: dev_small
+seed: 0
+device: auto
+paths:
+  data_dir: data
+  results_dir: results/dev_small
+models:
+  teacher: Qwen/Qwen3-0.6B
+  student: Qwen/Qwen3-0.6B
