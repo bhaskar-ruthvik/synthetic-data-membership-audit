@@ -64,6 +64,13 @@ class Generation:
 
 
 @dataclass(frozen=True)
+class Attack:
+    top_m: int = 20  # released samples scored per candidate (the most similar ones)
+    num_shadows: int = 8  # shadow releases for offline LiRA
+    batch_size: int = 8
+
+
+@dataclass(frozen=True)
 class Config:
     name: str
     seed: int = 0
@@ -73,18 +80,26 @@ class Config:
     data: Data = field(default_factory=Data)
     game: GameConfig = field(default_factory=GameConfig)
     generation: Generation = field(default_factory=Generation)
+    attack: Attack = field(default_factory=Attack)
+
+
+SECTIONS = {
+    "paths": Paths,
+    "models": Models,
+    "data": Data,
+    "game": GameConfig,
+    "generation": Generation,
+    "attack": Attack,
+}
 
 
 # Entry point for every run script.
 def load_config(path: str | Path) -> Config:
     # Unknown keys fail in the dataclass constructors, which catches typos in config files.
     raw = yaml.safe_load(Path(path).read_text())
-    paths = Paths(**{k: _expand(v) for k, v in raw.pop("paths", {}).items()})
-    models = Models(**raw.pop("models", {}))
-    data = Data(**raw.pop("data", {}))
-    game = GameConfig(**raw.pop("game", {}))
-    generation = Generation(**raw.pop("generation", {}))
-    return Config(**raw, paths=paths, models=models, data=data, game=game, generation=generation)
+    raw["paths"] = {k: _expand(v) for k, v in raw.get("paths", {}).items()}
+    sections = {name: cls(**raw.pop(name, {})) for name, cls in SECTIONS.items()}
+    return Config(**raw, **sections)
 
 
 # Stored in each manifest alongside the git commit.

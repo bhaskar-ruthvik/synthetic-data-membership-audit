@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
+from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -32,36 +34,47 @@ class Scorer:
     # Returns the summed log-probability of each text's tokens and the token counts.
     def score(self, pairs: Sequence[tuple[str, str]]) -> tuple[np.ndarray, np.ndarray]:
         keys = [self.cache.key(self.model_id, prefix, text) for prefix, text in pairs]
-        todo = [i for i, k in enumerate(keys) if k not in self.cache]
-        for start in range(0, len(todo), self.batch_size):
-            batch = todo[start : start + self.batch_size]
-            results = self._score_batch([pairs[i] for i in batch])
-            self.cache.put({keys[i]: r for i, r in zip(batch, results, strict=True)})
+        first = {k: i for i, k in reversed(list(enumerate(keys)))}  # score each pair once
+        by_prefix: dict[str, list[int]] = defaultdict(list)
+        for i in sorted(i for k, i in first.items() if k not in self.cache):
+            by_prefix[pairs[i][0]].append(i)
+        for prefix, idx in by_prefix.items():
+            results = self._score_texts(prefix, [pairs[i][1] for i in idx])
+            self.cache.put({keys[i]: r for i, r in zip(idx, results, strict=True)})
         logprobs, counts = zip(*(self.cache[k] for k in keys), strict=True) if keys else ((), ())
         return np.array(logprobs, dtype=float), np.array(counts, dtype=int)
 
     @torch.no_grad()
-    def _score_batch(self, pairs: Sequence[tuple[str, str]]) -> list[tuple[float, int]]:
+    def _score_texts(self, prefix: str, texts: Sequence[str]) -> list[tuple[float, int]]:
+        # The prompt is run once and its keys and values reused for every text: the same
+        # log-probabilities as running prompt + text together, without recomputing the prompt.
         # Prefix and text are tokenized separately, so the scored tokens are exactly the text's.
-        tok = self.tokenizer
-        rows = [
-            (tok(p, add_special_tokens=False).input_ids, tok(t, add_special_tokens=False).input_ids)
-            for p, t in pairs
-        ]
-        length = max(len(p) + len(t) for p, t in rows)
-        input_ids = torch.full((len(rows), length), tok.pad_token_id)
-        mask = torch.zeros((len(rows), length), dtype=torch.long)
-        for b, (p, t) in enumerate(rows):
-            input_ids[b, : len(p) + len(t)] = torch.tensor(p + t)
-            mask[b, : len(p) + len(t)] = 1
-        device = self.model.device
-        logits = self.model(input_ids=input_ids.to(device), attention_mask=mask.to(device)).logits
+        tok, device = self.tokenizer, self.model.device
+        p = tok(prefix, add_special_tokens=False, return_tensors="pt").input_ids.to(device)
+        out = self.model(input_ids=p, use_cache=True, logits_to_keep=1)
+        prompt_cache, last = out.past_key_values, out.logits
         results = []
-        for b, (p, t) in enumerate(rows):
-            # The logits at position i predict token i + 1.
-            step = logits[b, len(p) - 1 : len(p) + len(t) - 1].float().log_softmax(-1)
-            target = torch.tensor(t, device=device)
-            results.append((step.gather(1, target[:, None]).sum().item(), len(t)))
+        for start in range(0, len(texts), self.batch_size):
+            chunk = texts[start : start + self.batch_size]
+            rows = [tok(t, add_special_tokens=False).input_ids for t in chunk]
+            length = max(len(t) for t in rows)
+            ids = torch.full((len(rows), length), tok.pad_token_id)
+            mask = torch.ones((len(rows), p.shape[1] + length), dtype=torch.long)
+            for b, t in enumerate(rows):
+                ids[b, : len(t)] = torch.tensor(t)
+                mask[b, p.shape[1] + len(t) :] = 0
+            cache = copy.deepcopy(prompt_cache)
+            cache.batch_repeat_interleave(len(rows))
+            logits = self.model(
+                input_ids=ids.to(device), attention_mask=mask.to(device), past_key_values=cache
+            ).logits
+            # The prompt's last position predicts the first text token; text position i predicts
+            # token i + 1.
+            logits = torch.cat([last.expand(len(rows), -1, -1), logits[:, :-1]], dim=1)
+            logprobs = logits.float().log_softmax(-1)
+            for b, t in enumerate(rows):
+                target = torch.tensor(t, device=device)[:, None]
+                results.append((logprobs[b, : len(t)].gather(1, target).sum().item(), len(t)))
         return results
 
 

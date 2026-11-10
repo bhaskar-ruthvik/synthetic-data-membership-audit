@@ -4,10 +4,13 @@ import numpy as np
 import pytest
 import torch
 
+from dleak.attacks.likelihood import LikelihoodAttack
 from dleak.attacks.scorer import Scorer
 from dleak.config import Config, Generation, Models
 from dleak.data.game import make_game
+from dleak.eval.candidates import candidates
 from dleak.generation.api import generate_release
+from dleak.generation.fake import fake_release
 from dleak.generation.prompts import build_messages, render
 from dleak.io import Record, read_release
 
@@ -26,6 +29,13 @@ RECORDS = [
     Record("h", "Which ATMs can I use without paying a fee?", "cash"),
 ]
 
+SHADOW = [
+    Record("s1", "I need a new card, mine is damaged.", "cards"),
+    Record("s2", "Can I use my card abroad?", "cards"),
+    Record("s3", "How much does it cost to take out cash?", "cash"),
+    Record("s4", "The cash machine kept my card.", "cash"),
+]
+
 
 @pytest.fixture(scope="module")
 def scorer():
@@ -36,12 +46,22 @@ def prefix(scorer, demos, label="cards"):
     return render(scorer.tokenizer, build_messages(INSTRUCTION, demos, label))
 
 
-def test_batching_does_not_change_scores(scorer):
-    pairs = [(prefix(scorer, RECORDS[:2]), r.text) for r in RECORDS[2:6]]
-    batched = scorer._score_batch(pairs)
-    alone = [scorer._score_batch([p])[0] for p in pairs]
-    np.testing.assert_allclose([b[0] for b in batched], [a[0] for a in alone], atol=1e-3)
-    assert [b[1] for b in batched] == [a[1] for a in alone]
+def full_forward(scorer, prefix, text):
+    tok = scorer.tokenizer
+    p = tok(prefix, add_special_tokens=False).input_ids
+    t = tok(text, add_special_tokens=False).input_ids
+    with torch.no_grad():
+        logits = scorer.model(input_ids=torch.tensor([p + t])).logits[0]
+    step = logits[len(p) - 1 : len(p) + len(t) - 1].log_softmax(-1)
+    return step.gather(1, torch.tensor(t)[:, None]).sum().item()
+
+
+def test_cached_prompt_matches_full_forward(scorer):
+    # Texts of different lengths under two prompts, more texts than one batch holds.
+    pairs = [(prefix(scorer, RECORDS[:2]), r.text) for r in RECORDS[2:]]
+    pairs += [(prefix(scorer, RECORDS[4:6], "cash"), r.text) for r in RECORDS[:3]]
+    logprobs, _ = scorer.score(pairs)
+    np.testing.assert_allclose(logprobs, [full_forward(scorer, p, t) for p, t in pairs], atol=1e-3)
 
 
 def test_demonstration_raises_its_own_likelihood(scorer):
@@ -73,3 +93,14 @@ def test_plain_release_end_to_end(tmp_path):
     # Resuming a finished run reuses its shards and gives the same release.
     again = read_release(generate_release(game, RECORDS, "plain", config, tmp_path / "rel", 0))
     assert again.samples == release.samples
+
+
+def test_likelihood_attack_finds_copied_demonstrations(scorer, tmp_path):
+    game = make_game(RECORDS, n=2, num_prompts=2, num_nonmembers=4, seed=0)
+    filler = [Record("z", "How do I close my account?", "cards")]
+    filler.append(Record("y", "Is there a limit on ATM withdrawals?", "cash"))
+    rel = read_release(fake_release(game, RECORDS, filler, tmp_path / "rel", 4, 1.0, seed=0))
+    c = candidates(rel, RECORDS)
+    attack = LikelihoodAttack(scorer, INSTRUCTION, SHADOW, n=2, top_m=2)
+    stats = attack.statistic(rel.public_samples(), c.records)
+    assert stats[c.member].mean() > stats[~c.member].mean()
