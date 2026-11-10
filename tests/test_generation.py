@@ -1,0 +1,86 @@
+import pytest
+
+from dleak.attacks.scorer import ScoreCache
+from dleak.data.game import demonstrations, make_game
+from dleak.generation.fake import fake_release
+from dleak.generation.prompts import build_messages
+from dleak.generation.shards import run_shards
+from dleak.io import Record, Sample, read_release
+
+LABELS = ("cards", "cash")
+
+
+def pool(prefix="r", per_label=20):
+    return [
+        Record(f"{prefix}-{label}-{i:02d}", f"{prefix} {label} message {i}", label)
+        for label in LABELS
+        for i in range(per_label)
+    ]
+
+
+def small_game(seed=0):
+    return make_game(pool(), n=3, num_prompts=4, num_nonmembers=6, seed=seed)
+
+
+def test_prompt_holds_its_demonstrations_only():
+    g = small_game()
+    demos = demonstrations(g, pool())
+    p, other = g.prompts[0], g.prompts[1]
+    user = build_messages("Write one.", demos[p.prompt_id], p.label)[1]["content"]
+    assert all(r.text in user for r in demos[p.prompt_id])
+    assert not any(r.text in user for r in demos[other.prompt_id])
+    assert "Example" not in build_messages("Write one.", [], p.label)[1]["content"]
+
+
+def fake_sampler(calls):
+    def sample_fn(prompts, seed):
+        calls.append(seed)
+        return [Sample(f"{p.prompt_id} seed {seed}", p.label, p.prompt_id) for p in prompts]
+
+    return sample_fn
+
+
+def test_resumed_run_matches_uninterrupted(tmp_path):
+    g, key = small_game(), {"game": "g0"}
+    calls = []
+    full = run_shards(g.prompts, fake_sampler(calls), tmp_path, 1, seed=0, run_key=key)
+    assert len(calls) == 4
+    (tmp_path / "00002.jsonl").unlink()  # disconnect lost one shard
+    calls.clear()
+    resumed = run_shards(g.prompts, fake_sampler(calls), tmp_path, 1, seed=0, run_key=key)
+    assert len(calls) == 1
+    assert resumed == full
+
+
+def test_shards_from_another_game_rejected(tmp_path):
+    g = small_game()
+    run_shards(g.prompts, fake_sampler([]), tmp_path, 2, seed=0, run_key={"game": "g0"})
+    with pytest.raises(ValueError, match="different game"):
+        run_shards(g.prompts, fake_sampler([]), tmp_path, 2, seed=0, run_key={"game": "g1"})
+
+
+def test_fake_release_copies_only_own_demonstrations(tmp_path):
+    g = small_game()
+    demos = demonstrations(g, pool())
+    filler = pool(prefix="dev")
+    release = read_release(fake_release(g, pool(), filler, tmp_path / "rel", 10, 0.5, seed=0))
+    filler_texts = {r.text for r in filler}
+    copies = 0
+    for s in release.samples:
+        own = {r.text for r in demos[s.prompt_id]}
+        assert s.text in own or s.text in filler_texts
+        copies += s.text in own
+    assert 0 < copies < len(release.samples)
+
+    none = read_release(fake_release(g, pool(), filler, tmp_path / "rel0", 10, 0.0, seed=0))
+    member_texts = {r.text for r in pool() if r.id in g.member_ids()}
+    assert not {s.text for s in none.samples} & member_texts
+
+
+def test_score_cache_survives_restart(tmp_path):
+    cache = ScoreCache(tmp_path / "scores.jsonl")
+    key = ScoreCache.key("m@main", "prefix", "text")
+    cache.put({key: (-3.5, 2)})
+    with open(tmp_path / "scores.jsonl", "a") as f:
+        f.write('{"key": "cut off')  # partial line from a disconnect
+    assert ScoreCache(tmp_path / "scores.jsonl")[key] == (-3.5, 2)

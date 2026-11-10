@@ -48,6 +48,22 @@ class GameConfig:
 
 
 @dataclass(frozen=True)
+class Generation:
+    # Fixed for every prompt and method; the adversary is assumed to know it.
+    instruction: str = (
+        "You write messages that customers send to a bank's support team. You are given a topic "
+        "and some example messages on it. Write one new message on the same topic, in the style "
+        "of the examples. Reply with the message only."
+    )
+    samples_per_prompt: int = 4
+    temperature: float = 1.0
+    top_p: float = 0.95
+    max_new_tokens: int = 64
+    batch_size: int = 8  # prompts per forward pass
+    prompts_per_shard: int = 16  # unit of resumption
+
+
+@dataclass(frozen=True)
 class Config:
     name: str
     seed: int = 0
@@ -56,6 +72,7 @@ class Config:
     models: Models = field(default_factory=Models)
     data: Data = field(default_factory=Data)
     game: GameConfig = field(default_factory=GameConfig)
+    generation: Generation = field(default_factory=Generation)
 
 
 # Entry point for every run script.
@@ -66,7 +83,8 @@ def load_config(path: str | Path) -> Config:
     models = Models(**raw.pop("models", {}))
     data = Data(**raw.pop("data", {}))
     game = GameConfig(**raw.pop("game", {}))
-    return Config(**raw, paths=paths, models=models, data=data, game=game)
+    generation = Generation(**raw.pop("generation", {}))
+    return Config(**raw, paths=paths, models=models, data=data, game=game, generation=generation)
 
 
 # Stored in each manifest alongside the git commit.

@@ -1,24 +1,73 @@
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Sequence
+from functools import cache
 from pathlib import Path
 
-from dleak.config import Config
-from dleak.io import PromptSpec
+from dleak.config import Config, config_to_dict
+from dleak.data.game import demonstrations
+from dleak.generation.prompts import build_messages, render
+from dleak.generation.shards import run_shards
+from dleak.generation.teacher import sample
+from dleak.io import Game, Manifest, PromptSpec, Record, Sample, write_release
+from dleak.runtime import load_model, resolve_device, set_seed
+
+METHODS = ("plain", "paraphrase", "task_description", "dp", "numbers")
 
 
+# Entry point for every generation method. `records` must contain the text of every member
+# (the private pool plus any planted records). Writes the release to out_dir and returns it.
 def generate_release(
-    prompts: Sequence[PromptSpec],
+    game: Game,
+    records: Sequence[Record],
     method: str,
     config: Config,
     out_dir: str | Path,
     seed: int,
 ) -> Path:
-    """Generate a synthetic release from the given demonstration sets.
+    if method != "plain":
+        raise NotImplementedError(f"method {method!r} (one of {METHODS})")
+    set_seed(seed)
+    out_dir = Path(out_dir)
+    gen = config.generation
+    demos = demonstrations(game, records)
 
-    Each prompt combines its member records (as demonstrations) with the generation instruction.
-    Writes ``data.jsonl`` and ``manifest.json`` to ``out_dir`` (see ``dleak.io.write_release``)
-    and returns ``out_dir``. ``method`` selects the generation method, e.g. ``"plain"``,
-    ``"copy_filter"``, ``"paraphrase"``, ``"task_description"`` or ``"dp"``.
-    """
-    raise NotImplementedError
+    @cache  # load the teacher only if some shard still needs sampling
+    def teacher():
+        models = config.models
+        return load_model(models.teacher, models.teacher_revision, resolve_device(config.device))
+
+    def sample_shard(prompts: Sequence[PromptSpec], shard_seed: int) -> list[Sample]:
+        model, tokenizer = teacher()
+        prefixes = [
+            render(tokenizer, build_messages(gen.instruction, demos[p.prompt_id], p.label))
+            for p in prompts
+        ]
+        replies = sample(model, tokenizer, prefixes, gen, shard_seed)
+        return [
+            Sample(text, p.label, p.prompt_id)
+            for p, texts in zip(prompts, replies, strict=True)
+            for text in texts
+            if text
+        ]
+
+    run_key = {
+        "game": dataclasses.asdict(game),
+        "method": method,
+        "seed": seed,
+        "teacher": [config.models.teacher, config.models.teacher_revision],
+        "generation": dataclasses.asdict(gen),
+    }
+    samples = run_shards(
+        game.prompts, sample_shard, out_dir / "shards", gen.prompts_per_shard, seed, run_key
+    )
+    manifest = Manifest(
+        run_id=out_dir.name,
+        method=method,
+        seed=seed,
+        instruction=gen.instruction,
+        game=game,
+        config=config_to_dict(config),
+    )
+    return write_release(out_dir, samples, manifest)

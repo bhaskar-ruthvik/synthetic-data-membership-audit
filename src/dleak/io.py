@@ -80,12 +80,12 @@ class Release:
 def write_pool(path: str | Path, records: Iterable[Record]) -> None:
     records = list(records)
     _check_unique_ids(records)
-    _write_jsonl(path, (dataclasses.asdict(r) for r in records))
+    write_jsonl(path, (dataclasses.asdict(r) for r in records))
 
 
 # Used by generation (demonstrations) and attacks (candidate records).
 def read_pool(path: str | Path) -> list[Record]:
-    records = [Record(**row) for row in _read_jsonl(path)]
+    records = [Record(**row) for row in read_jsonl(path)]
     _check_unique_ids(records)
     return records
 
@@ -112,7 +112,7 @@ def write_release(out_dir: str | Path, samples: Sequence[Sample], manifest: Mani
     if not manifest.created_at:
         manifest = dataclasses.replace(manifest, created_at=datetime.now(UTC).isoformat())
     out_dir = Path(out_dir)
-    _write_jsonl(out_dir / "data.jsonl", (dataclasses.asdict(s) for s in samples))
+    write_jsonl(out_dir / "data.jsonl", (dataclasses.asdict(s) for s in samples))
     (out_dir / "manifest.json").write_text(json.dumps(dataclasses.asdict(manifest), indent=2))
     return out_dir
 
@@ -120,11 +120,25 @@ def write_release(out_dir: str | Path, samples: Sequence[Sample], manifest: Mani
 # Used by attacks and student training to load a release.
 def read_release(release_dir: str | Path) -> Release:
     release_dir = Path(release_dir)
-    samples = tuple(Sample(**row) for row in _read_jsonl(release_dir / "data.jsonl"))
+    samples = tuple(Sample(**row) for row in read_jsonl(release_dir / "data.jsonl"))
     raw = json.loads((release_dir / "manifest.json").read_text())
     manifest = Manifest(**{**raw, "game": _game_from_dict(raw["game"])})
     _check_release(samples, manifest)
     return Release(samples=samples, manifest=manifest)
+
+
+# Used for pools, releases and generation shards.
+def read_jsonl(path: str | Path) -> list[dict[str, Any]]:
+    with open(path) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+# Used for pools, releases and generation shards.
+def write_jsonl(path: str | Path, rows: Iterable[dict[str, Any]]) -> None:
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        for row in rows:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
 def _game_from_dict(raw: dict[str, Any]) -> Game:
@@ -186,15 +200,3 @@ def _check_release(samples: Sequence[Sample], manifest: Manifest) -> None:
     unknown = {s.prompt_id for s in samples} - {p.prompt_id for p in manifest.game.prompts}
     if unknown:
         raise ValueError(f"samples reference unknown prompts {sorted(unknown)}")
-
-
-def _read_jsonl(path: str | Path) -> list[dict[str, Any]]:
-    with open(path) as f:
-        return [json.loads(line) for line in f if line.strip()]
-
-
-def _write_jsonl(path: str | Path, rows: Iterable[dict[str, Any]]) -> None:
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
-        for row in rows:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")

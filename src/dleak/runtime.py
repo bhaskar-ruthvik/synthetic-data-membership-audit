@@ -4,9 +4,10 @@ import random
 
 import numpy as np
 import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 
-# Used wherever a model is loaded (teacher, scorer, students).
+# Used by load_model and student training.
 def resolve_device(device: str = "auto") -> torch.device:
     if device != "auto":
         return torch.device(device)
@@ -22,3 +23,11 @@ def set_seed(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
+
+
+# Used wherever a model is loaded (teacher, scorer, students).
+def load_model(name: str, revision: str, device: torch.device):
+    tokenizer = AutoTokenizer.from_pretrained(name, revision=revision)
+    dtype = torch.float32 if device.type == "cpu" else torch.bfloat16
+    model = AutoModelForCausalLM.from_pretrained(name, revision=revision, dtype=dtype)
+    return model.to(device).eval(), tokenizer
