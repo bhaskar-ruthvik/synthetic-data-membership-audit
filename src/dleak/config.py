@@ -27,12 +27,35 @@ class Models:
 
 
 @dataclass(frozen=True)
+class Data:
+    dataset: str = "PolyAI/banking77"
+    revision: str = "refs/convert/parquet"
+    dedup_jaccard: float = 0.5  # word 3-gram Jaccard at which two queries count as near-duplicates
+    # Fixed across all experiments so every run shares the same pools.
+    split_seed: int = 0
+    pool_fractions: dict[str, float] = field(
+        default_factory=lambda: {"private": 0.5, "shadow": 0.3, "dev": 0.1, "test": 0.1}
+    )
+
+
+@dataclass(frozen=True)
+class GameConfig:
+    n: int = 4  # demonstrations per prompt
+    num_prompts: int = 8  # per game
+    num_nonmembers: int = 32  # per game
+    # One game cannot hold enough prompts at large n, so a condition runs several games.
+    num_games: int = 1
+
+
+@dataclass(frozen=True)
 class Config:
     name: str
     seed: int = 0
     device: str = "auto"
     paths: Paths = field(default_factory=Paths)
     models: Models = field(default_factory=Models)
+    data: Data = field(default_factory=Data)
+    game: GameConfig = field(default_factory=GameConfig)
 
 
 # Entry point for every run script.
@@ -41,7 +64,9 @@ def load_config(path: str | Path) -> Config:
     raw = yaml.safe_load(Path(path).read_text())
     paths = Paths(**{k: _expand(v) for k, v in raw.pop("paths", {}).items()})
     models = Models(**raw.pop("models", {}))
-    return Config(**raw, paths=paths, models=models)
+    data = Data(**raw.pop("data", {}))
+    game = GameConfig(**raw.pop("game", {}))
+    return Config(**raw, paths=paths, models=models, data=data, game=game)
 
 
 # Stored in each manifest alongside the git commit.

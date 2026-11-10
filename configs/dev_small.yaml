@@ -8,3 +8,8 @@ paths:
 models:
   teacher: Qwen/Qwen3-0.6B
   student: Qwen/Qwen3-0.6B
+game:
+  n: 4
+  num_prompts: 8
+  num_nonmembers: 32
+  num_games: 1

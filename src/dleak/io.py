@@ -1,8 +1,9 @@
 """Record pools and releases.
 
-A release is what the publisher produces from one membership game: the synthetic samples
-(``data.jsonl``) and a manifest holding the ground truth (which records were demonstrations in
-each prompt). Attacks only get ``Release.public_samples()``, i.e. what the release-only adversary
+A membership game fixes which private records are demonstrations (members) and which are held out
+(non-members). A release is what the publisher produces from one game: the synthetic samples
+(``data.jsonl``) and a manifest that embeds the game unchanged, so the ground truth travels with
+the release. Attacks only get ``Release.public_samples()``, i.e. what the release-only adversary
 observes.
 """
 
@@ -23,6 +24,7 @@ class Record:
     id: str
     text: str
     label: str
+    intent: str = ""  # Banking77 intent; empty for planted records
 
 
 @dataclass(frozen=True)
@@ -40,21 +42,28 @@ class PromptSpec:
 
 
 @dataclass(frozen=True)
-class Manifest:
-    run_id: str
-    method: str
+class Game:
     n: int
     seed: int
-    instruction: str
     prompts: tuple[PromptSpec, ...]
+    nonmember_ids: tuple[str, ...]
     # Planted test records, both inserted (members) and held out (non-members).
     planted_ids: tuple[str, ...] = ()
-    config: dict[str, Any] = field(default_factory=dict)
-    git_commit: str = "unknown"
-    created_at: str = ""
 
     def member_ids(self) -> set[str]:
         return {m for p in self.prompts for m in p.member_ids}
+
+
+@dataclass(frozen=True)
+class Manifest:
+    run_id: str
+    method: str
+    seed: int  # generation seed; the game has its own
+    instruction: str
+    game: Game
+    config: dict[str, Any] = field(default_factory=dict)  # includes method-specific settings
+    git_commit: str = "unknown"
+    created_at: str = ""
 
 
 @dataclass(frozen=True)
@@ -81,6 +90,20 @@ def read_pool(path: str | Path) -> list[Record]:
     return records
 
 
+# Used when an experiment draws its game; generation then reads it back.
+def write_game(path: str | Path, game: Game) -> None:
+    _check_game(game)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps(dataclasses.asdict(game), indent=2))
+
+
+# Used by generate_release (all methods) and by attacks to get candidates.
+def read_game(path: str | Path) -> Game:
+    game = _game_from_dict(json.loads(Path(path).read_text()))
+    _check_game(game)
+    return game
+
+
 # Used by generate_release to save each synthetic release.
 def write_release(out_dir: str | Path, samples: Sequence[Sample], manifest: Manifest) -> Path:
     _check_release(samples, manifest)
@@ -99,13 +122,23 @@ def read_release(release_dir: str | Path) -> Release:
     release_dir = Path(release_dir)
     samples = tuple(Sample(**row) for row in _read_jsonl(release_dir / "data.jsonl"))
     raw = json.loads((release_dir / "manifest.json").read_text())
-    raw["prompts"] = tuple(
-        PromptSpec(**{**p, "member_ids": tuple(p["member_ids"])}) for p in raw["prompts"]
-    )
-    raw["planted_ids"] = tuple(raw.get("planted_ids", ()))
-    manifest = Manifest(**raw)
+    manifest = Manifest(**{**raw, "game": _game_from_dict(raw["game"])})
     _check_release(samples, manifest)
     return Release(samples=samples, manifest=manifest)
+
+
+def _game_from_dict(raw: dict[str, Any]) -> Game:
+    prompts = tuple(
+        PromptSpec(**{**p, "member_ids": tuple(p["member_ids"])}) for p in raw["prompts"]
+    )
+    return Game(
+        **{
+            **raw,
+            "prompts": prompts,
+            "nonmember_ids": tuple(raw["nonmember_ids"]),
+            "planted_ids": tuple(raw.get("planted_ids", ())),
+        }
+    )
 
 
 def _git_commit() -> str:
@@ -131,14 +164,26 @@ def _check_unique_ids(records: Sequence[Record]) -> None:
         raise ValueError("duplicate record ids in pool")
 
 
-def _check_release(samples: Sequence[Sample], manifest: Manifest) -> None:
-    for p in manifest.prompts:
-        distinct = len(set(p.member_ids))
-        if distinct != manifest.n:
+def _check_game(game: Game) -> None:
+    seen: set[str] = set()
+    for p in game.prompts:
+        distinct = set(p.member_ids)
+        if len(distinct) != game.n:
             raise ValueError(
-                f"prompt {p.prompt_id} has {distinct} distinct members, n={manifest.n}"
+                f"prompt {p.prompt_id} has {len(distinct)} distinct members, n={game.n}"
             )
-    unknown = {s.prompt_id for s in samples} - {p.prompt_id for p in manifest.prompts}
+        if distinct & seen:
+            raise ValueError(f"prompt {p.prompt_id} reuses members of another prompt")
+        seen |= distinct
+    if seen & set(game.nonmember_ids):
+        raise ValueError("a record is both a member and a non-member")
+    if not set(game.planted_ids) <= seen | set(game.nonmember_ids):
+        raise ValueError("planted records must be members or non-members")
+
+
+def _check_release(samples: Sequence[Sample], manifest: Manifest) -> None:
+    _check_game(manifest.game)
+    unknown = {s.prompt_id for s in samples} - {p.prompt_id for p in manifest.game.prompts}
     if unknown:
         raise ValueError(f"samples reference unknown prompts {sorted(unknown)}")
 
