@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import random
-import re
 import sys
 from collections import defaultdict
 from collections.abc import Sequence
@@ -9,6 +8,7 @@ from pathlib import Path
 
 from dleak.config import Config, Data, load_config
 from dleak.io import Record, write_pool
+from dleak.text import ngrams, words
 
 POOLS = ("private", "shadow", "dev", "test")
 
@@ -185,10 +185,8 @@ def build_pools(config: Config) -> dict[str, list[Record]]:
 
 
 def _word_trigrams(text: str) -> set[tuple[str, ...]]:
-    words = re.findall(r"\w+", text.lower())
-    if len(words) < 3:
-        return {tuple(words)}
-    return {tuple(words[i : i + 3]) for i in range(len(words) - 2)}
+    tokens = words(text)
+    return ngrams(tokens, 3) if len(tokens) >= 3 else {tuple(tokens)}
 
 
 # python -m dleak.data.banking77 configs/<name>.yaml
