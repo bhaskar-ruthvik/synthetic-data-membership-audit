@@ -40,7 +40,8 @@ class Data:
 
 @dataclass(frozen=True)
 class GameConfig:
-    n: int = 4  # demonstrations per prompt
+    # Demonstrations per prompt; for DP generation, the size of the pool each prompt draws from.
+    n: int = 4
     num_prompts: int = 8  # per game
     num_nonmembers: int = 32  # per game
     # One game cannot hold enough prompts at large n, so a condition runs several games.
@@ -71,6 +72,18 @@ class Attack:
 
 
 @dataclass(frozen=True)
+class Training:
+    # Identical for every method, every n, and target and shadow students.
+    lora_rank: int = 16
+    lora_alpha: int = 32
+    lora_dropout: float = 0.05
+    learning_rate: float = 2e-4
+    epochs: int = 3
+    batch_size: int = 16
+    max_length: int = 128  # tokens per training example
+
+
+@dataclass(frozen=True)
 class Config:
     name: str
     seed: int = 0
@@ -81,6 +94,7 @@ class Config:
     game: GameConfig = field(default_factory=GameConfig)
     generation: Generation = field(default_factory=Generation)
     attack: Attack = field(default_factory=Attack)
+    training: Training = field(default_factory=Training)
 
 
 SECTIONS = {
@@ -90,6 +104,7 @@ SECTIONS = {
     "game": GameConfig,
     "generation": Generation,
     "attack": Attack,
+    "training": Training,
 }
 
 

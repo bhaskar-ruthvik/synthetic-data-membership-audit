@@ -37,7 +37,9 @@ class Sample:
 @dataclass(frozen=True)
 class PromptSpec:
     prompt_id: str
-    member_ids: tuple[str, ...]  # the n demonstrations in this prompt
+    # The n demonstrations in this prompt. For DP generation, the pool the DP sampler draws its
+    # demonstrations from: every record in it can influence the release, so all are members.
+    member_ids: tuple[str, ...]
     label: str | None = None
 
 
@@ -74,6 +76,18 @@ class Release:
     def public_samples(self) -> list[tuple[str, str]]:
         """(text, label) pairs: everything the release-only adversary sees."""
         return [(s.text, s.label) for s in self.samples]
+
+
+@dataclass(frozen=True)
+class StudentInfo:
+    release_dir: str
+    model: str
+    revision: str
+    seed: int
+    training: dict[str, Any]
+    num_samples: int
+    git_commit: str = "unknown"
+    created_at: str = ""
 
 
 # Used by the data module to save the private, shadow and dev pools.
@@ -125,6 +139,22 @@ def read_release(release_dir: str | Path) -> Release:
     manifest = Manifest(**{**raw, "game": _game_from_dict(raw["game"])})
     _check_release(samples, manifest)
     return Release(samples=samples, manifest=manifest)
+
+
+# Written last by train_student, so its presence marks a finished student.
+def write_student_info(student_dir: str | Path, info: StudentInfo) -> None:
+    if info.git_commit == "unknown":
+        info = dataclasses.replace(info, git_commit=_git_commit())
+    if not info.created_at:
+        info = dataclasses.replace(info, created_at=datetime.now(UTC).isoformat())
+    path = Path(student_dir) / "student.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(dataclasses.asdict(info), indent=2))
+
+
+# Used to load a student for attacks and utility evaluation.
+def read_student_info(student_dir: str | Path) -> StudentInfo:
+    return StudentInfo(**json.loads((Path(student_dir) / "student.json").read_text()))
 
 
 # Used for pools, releases and generation shards.

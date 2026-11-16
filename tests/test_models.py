@@ -6,13 +6,21 @@ import torch
 
 from dleak.attacks.likelihood import LikelihoodAttack
 from dleak.attacks.scorer import Scorer
-from dleak.config import Config, Generation, Models
+from dleak.config import Config, Generation, Models, Training
 from dleak.data.game import make_game
 from dleak.eval.candidates import candidates
 from dleak.generation.api import generate_release
 from dleak.generation.fake import fake_release
 from dleak.generation.prompts import build_messages, render
 from dleak.io import Record, read_release
+from dleak.students.api import (
+    MESSAGE,
+    TOPIC,
+    example,
+    predict_labels,
+    student_scorer,
+    train_student,
+)
 
 pytestmark = pytest.mark.slow
 MODEL = "Qwen/Qwen3-0.6B"
@@ -39,7 +47,7 @@ SHADOW = [
 
 @pytest.fixture(scope="module")
 def scorer():
-    return Scorer(MODEL, "main", torch.device("cpu"), batch_size=4)
+    return Scorer.load(MODEL, "main", torch.device("cpu"), batch_size=4)
 
 
 def prefix(scorer, demos, label="cards"):
@@ -104,3 +112,37 @@ def test_likelihood_attack_finds_copied_demonstrations(scorer, tmp_path):
     attack = LikelihoodAttack(scorer, INSTRUCTION, SHADOW, n=2, top_m=2)
     stats = attack.statistic(rel.public_samples(), c.records)
     assert stats[c.member].mean() > stats[~c.member].mean()
+
+
+def test_scored_tokens_are_the_trained_tokens(scorer):
+    # The student attacks and label prediction split each training example into prefix and text;
+    # the split must not change how the example is tokenized.
+    tok = scorer.tokenizer
+    text, label = RECORDS[0].text, RECORDS[0].label
+
+    def ids(s):
+        return tok(s, add_special_tokens=False).input_ids
+
+    assert ids(MESSAGE) + ids(f" {text}{TOPIC}") + ids(f" {label}") == ids(example(text, label))
+    assert ids(f"{MESSAGE} {text}{TOPIC}") + ids(f" {label}") == ids(example(text, label))
+
+
+def test_student_learns_its_training_texts(scorer, tmp_path):
+    game = make_game(RECORDS, n=2, num_prompts=2, num_nonmembers=4, seed=0)
+    rel = read_release(fake_release(game, RECORDS, SHADOW, tmp_path / "rel", 4, 1.0, seed=0))
+    config = Config(
+        name="test",
+        device="cpu",
+        models=Models(student=MODEL),
+        training=Training(epochs=5, learning_rate=1e-3, batch_size=4),
+    )
+    student_dir = train_student(tmp_path / "rel", config, tmp_path / "student", seed=0)
+    student = student_scorer(student_dir, torch.device("cpu"))
+    released = {text for text, _ in rel.public_samples()}
+    trained = [r for r in RECORDS if r.text in released]
+    unseen = [r for r in RECORDS if r.text not in released]
+    pairs = [(MESSAGE, f" {r.text}") for r in trained + unseen]
+    gain = student.score(pairs)[0] - scorer.score(pairs)[0]  # student over base model
+    assert gain[: len(trained)].min() > gain[len(trained) :].max()
+    labels = sorted({r.label for r in RECORDS})
+    assert predict_labels(student, [r.text for r in trained], labels) == [r.label for r in trained]

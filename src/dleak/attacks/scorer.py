@@ -14,22 +14,34 @@ from dleak.runtime import load_model
 
 
 class Scorer:
-    """Log-probability of a text given a prefix (a rendered prompt) under a fixed open model: the
-    quantity every likelihood attack is built on. Scores are cached on disk, so an attack resumed
-    after a disconnect does not recompute them."""
+    """Log-probability of a text given a prefix under a fixed model (the public teacher or a
+    student): the quantity every likelihood attack is built on. Scores are cached on disk, so an
+    attack resumed after a disconnect does not recompute them."""
 
     def __init__(
         self,
+        model,
+        tokenizer,
+        model_id: str,
+        cache_path: str | Path | None = None,
+        batch_size: int = 8,
+    ):
+        self.model, self.tokenizer, self.model_id = model, tokenizer, model_id
+        self.batch_size = batch_size
+        self.cache = ScoreCache(cache_path)
+
+    # The public teacher as a scorer (release-only attacks).
+    @classmethod
+    def load(
+        cls,
         name: str,
         revision: str,
         device: torch.device,
         cache_path: str | Path | None = None,
         batch_size: int = 8,
-    ):
-        self.model, self.tokenizer = load_model(name, revision, device)
-        self.model_id = f"{name}@{revision}"
-        self.batch_size = batch_size
-        self.cache = ScoreCache(cache_path)
+    ) -> Scorer:
+        model, tokenizer = load_model(name, revision, device)
+        return cls(model, tokenizer, f"{name}@{revision}", cache_path, batch_size)
 
     # Returns the summed log-probability of each text's tokens and the token counts.
     def score(self, pairs: Sequence[tuple[str, str]]) -> tuple[np.ndarray, np.ndarray]:
