@@ -13,4 +13,5 @@ set -euo pipefail
 export DLEAK_ROOT="${DLEAK_ROOT:-/scratch/user/$USER/dleak}"
 export HF_HOME="${HF_HOME:-/scratch/user/$USER/hf_cache}"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
-uv run --frozen python -m dleak.run "$1"
+# Compute nodes have no uv; the environment is synced on the login node with uv sync.
+.venv/bin/python -m dleak.run "$1"
