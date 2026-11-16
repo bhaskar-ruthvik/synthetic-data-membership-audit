@@ -56,6 +56,18 @@ def test_copied_demonstrations_score_highest(tmp_path):
     assert stats[copied].min() > stats[~c.member].max()
 
 
+def test_one_pass_matches_separate_releases(tmp_path):
+    game = make_game(PRIVATE, n=4, num_prompts=4, num_nonmembers=16, seed=0)
+    a = read_release(fake_release(game, PRIVATE, DEV, tmp_path / "a", 8, 0.5, seed=0))
+    b = read_release(fake_release(game, PRIVATE, DEV, tmp_path / "b", 8, 0.5, seed=1))
+    c = candidates(a, PRIVATE)
+    attack = LikelihoodAttack(OverlapScorer(), "Write one.", SHADOW, n=4, top_m=3)
+    jobs = [(a.public_samples(), c.records), (b.public_samples(), c.records[:5])]
+    together = attack.statistics(jobs)
+    for job, stats in zip(jobs, together, strict=True):
+        np.testing.assert_array_equal(stats, attack.statistic(*job))
+
+
 def test_lira_removes_candidate_offsets():
     rng = np.random.default_rng(0)
     member = np.arange(400) < 200

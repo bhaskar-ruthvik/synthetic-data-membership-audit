@@ -5,6 +5,8 @@ from collections.abc import Sequence
 from functools import cache
 from pathlib import Path
 
+import torch
+
 from dleak.config import Config, config_to_dict
 from dleak.data.game import demonstrations
 from dleak.generation.prompts import build_messages, render
@@ -33,13 +35,8 @@ def generate_release(
     gen = config.generation
     demos = demonstrations(game, records)
 
-    @cache  # load the teacher only if some shard still needs sampling
-    def teacher():
-        models = config.models
-        return load_model(models.teacher, models.teacher_revision, resolve_device(config.device))
-
     def sample_shard(prompts: Sequence[PromptSpec], shard_seed: int) -> list[Sample]:
-        model, tokenizer = teacher()
+        model, tokenizer = load_teacher(config)  # loaded only if some shard still needs sampling
         prefixes = [
             render(tokenizer, build_messages(gen.instruction, demos[p.prompt_id], p.label))
             for p in prompts
@@ -71,3 +68,14 @@ def generate_release(
         config=config_to_dict(config),
     )
     return write_release(out_dir, samples, manifest)
+
+
+# Loaded once per process and shared by every release and by the likelihood attack's scorer.
+def load_teacher(config: Config):
+    m = config.models
+    return _load(m.teacher, m.teacher_revision, str(resolve_device(config.device)))
+
+
+@cache
+def _load(name: str, revision: str, device: str):
+    return load_model(name, revision, torch.device(device))

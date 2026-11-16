@@ -56,6 +56,8 @@ class Generation:
         "and some example messages on it. Write one new message on the same topic, in the style "
         "of the examples. Reply with the message only."
     )
+    method: str = "plain"  # one of generation.api.METHODS
+    copy_filter: bool = False  # drop samples that share an 8-word run with a private record
     samples_per_prompt: int = 4
     temperature: float = 1.0
     top_p: float = 0.95

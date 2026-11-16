@@ -12,6 +12,7 @@ from dleak.attacks.scorer import Scorer
 from dleak.config import Config
 from dleak.data.game import make_game
 from dleak.generation.api import generate_release
+from dleak.generation.copy_filter import copy_filter
 from dleak.generation.prompts import build_messages, render
 from dleak.io import Record
 
@@ -46,20 +47,33 @@ class LikelihoodAttack:
     def statistic(
         self, public_samples: Sequence[tuple[str, str]], candidates: Sequence[Record]
     ) -> np.ndarray:
-        released: dict[str, list[str]] = defaultdict(list)
-        for text, label in public_samples:
-            released[label].append(text)
-        nearest = _nearest(released, candidates, self.top_m)
+        return self.statistics([(public_samples, candidates)])[0]
+
+    # Scores several (release, candidates) jobs in one pass, so each candidate's prompt is encoded
+    # once for the target release and every shadow release.
+    def statistics(
+        self, jobs: Sequence[tuple[Sequence[tuple[str, str]], Sequence[Record]]]
+    ) -> list[np.ndarray]:
+        stand_in = {label: self._prefix(label, None) for label in self.context}
         with_x, without_x, owner = [], [], []
-        for i, (x, ys) in enumerate(zip(candidates, nearest, strict=True)):
-            for y in ys:
-                with_x.append((self._prefix(x.label, x), y))
-                without_x.append((self._prefix(x.label, None), y))
-                owner.append(i)
-        delta = self.scorer.score(with_x)[0] - self.scorer.score(without_x)[0]
-        sums = np.bincount(owner, weights=delta, minlength=len(candidates))
-        counts = np.bincount(owner, minlength=len(candidates))
-        return np.divide(sums, counts, out=np.zeros(len(candidates)), where=counts > 0)
+        start = 0
+        for public_samples, candidates in jobs:
+            released: dict[str, list[str]] = defaultdict(list)
+            for text, label in public_samples:
+                released[label].append(text)
+            nearest = _nearest(released, candidates, self.top_m)
+            for i, (x, ys) in enumerate(zip(candidates, nearest, strict=True)):
+                prefix = self._prefix(x.label, x)
+                with_x += [(prefix, y) for y in ys]
+                without_x += [(stand_in[x.label], y) for y in ys]
+                owner += [start + i] * len(ys)
+            start += len(candidates)
+        logprobs = self.scorer.score(with_x + without_x)[0]
+        delta = logprobs[: len(with_x)] - logprobs[len(with_x) :]
+        sums = np.bincount(owner, weights=delta, minlength=start)
+        counts = np.bincount(owner, minlength=start)
+        mean = np.divide(sums, counts, out=np.zeros(start), where=counts > 0)
+        return np.split(mean, np.cumsum([len(c) for _, c in jobs])[:-1])
 
     def _prefix(self, label: str, x: Record | None) -> str:
         context = self.context[label]
@@ -78,21 +92,21 @@ def lira_offline(target: np.ndarray, shadows: np.ndarray) -> np.ndarray:
     return (target - shadows.mean(axis=0)) / sigma
 
 
-# The attacker's shadow releases: plain generation by the public teacher from games drawn on the
-# shadow pool, with the same game size and generation settings as the target. Reused by every
-# target release of one condition.
+# The attacker's shadow releases: the target's generation method (and copy filter, if used) run by
+# the public teacher on games drawn from the shadow pool, with the same game size and settings.
+# Reused by every target release of one condition.
 def make_shadow_releases(
     shadow_pool: Sequence[Record], config: Config, out_root: str | Path, seed: int
 ) -> list[Path]:
-    g = config.game
+    g, gen = config.game, config.generation
     out = []
     for k in range(config.attack.num_shadows):
         game = make_game(shadow_pool, g.n, g.num_prompts, 0, seed=seed + k)
-        out.append(
-            generate_release(
-                game, shadow_pool, "plain", config, Path(out_root) / f"shadow_{k:02d}", seed + k
-            )
-        )
+        rel = Path(out_root) / f"shadow_{k:02d}"
+        rel = generate_release(game, shadow_pool, gen.method, config, rel, seed + k)
+        if gen.copy_filter:
+            rel = copy_filter(rel, shadow_pool, Path(out_root) / f"shadow_{k:02d}_filtered")
+        out.append(rel)
     return out
 
 
