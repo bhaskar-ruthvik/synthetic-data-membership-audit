@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
+import torch
 
 from dleak.attacks.copy import copy_scores
 from dleak.attacks.likelihood import LikelihoodAttack, lira_offline, make_shadow_releases
@@ -12,11 +14,14 @@ from dleak.attacks.scorer import Scorer
 from dleak.config import Config, config_to_dict, load_config
 from dleak.data.banking77 import build_pools, pool_path
 from dleak.data.game import make_games
-from dleak.eval.candidates import candidates, concat, shuffled
+from dleak.eval.candidates import Candidates, candidates, concat, shuffled
 from dleak.eval.metrics import summarize
 from dleak.generation.api import generate_release, load_teacher
 from dleak.generation.copy_filter import copy_filter
-from dleak.io import read_pool, read_release
+from dleak.io import Record, read_jsonl, read_pool, read_release, read_student_info, write_jsonl
+from dleak.runtime import resolve_device
+from dleak.students.api import student_scorer, train_student
+from dleak.students.attacks import example_logprobs, sample_student
 
 SHADOW_SEED = 1000  # offset that keeps shadow seeds apart from target seeds
 
@@ -25,6 +30,98 @@ SHADOW_SEED = 1000  # offset that keeps shadow seeds apart from target seeds
 # shadow pool, then every release-only attack scored on the pooled (game, record) candidates.
 # Every step resumes from what is already on disk.
 def run(config: Config) -> dict:
+    out = config.paths.results_dir
+    private, shadow, target_dirs, shadow_dirs = releases(config)
+    targets = [read_release(d) for d in target_dirs]
+    shadows = [read_release(d) for d in shadow_dirs]
+
+    parts = [candidates(r, private) for r in targets]
+    c = concat(parts)
+    jobs = [(r.public_samples(), p.records) for r, p in zip(targets, parts, strict=True)]
+    scores = {"copy": np.concatenate([copy_scores(*job) for job in jobs])}
+    stats = _teacher_attack(config, shadow, out / "scores.jsonl").statistics(
+        jobs + [(s.public_samples(), c.records) for s in shadows]
+    )
+    scores["likelihood"] = np.concatenate(stats[: len(targets)])
+    scores["likelihood_lira"] = lira_offline(scores["likelihood"], np.stack(stats[len(targets) :]))
+    _log("attacks scored")
+
+    extra = {
+        "releases": [r.manifest.run_id for r in targets],
+        "samples": sum(len(r.samples) for r in targets),
+    }
+    return _write_metrics(out, config, c, scores, extra)
+
+
+# The student stage of one condition, run after run() on the same releases and shadow releases:
+# one target student per target release and one shadow student per shadow release, attacked
+# directly (student likelihood) and through text sampled from them (copy and likelihood attacks),
+# on the same candidates as the dataset attacks.
+def run_students(config: Config) -> dict:
+    out = config.paths.results_dir / "students"
+    private, shadow, target_dirs, shadow_dirs = releases(config)
+    parts = [candidates(read_release(d), private) for d in target_dirs]
+    c = concat(parts)
+
+    # All students are trained first, so no student trains while the teacher is loaded.
+    seed = config.seed + SHADOW_SEED
+    targets = [
+        train_student(d, config, out / f"game_{k:02d}", config.seed + k)
+        for k, d in enumerate(target_dirs)
+    ]
+    shadows = [
+        train_student(d, config, out / f"shadow_{k:02d}", seed + k)
+        for k, d in enumerate(shadow_dirs)
+    ]
+    _log(f"{len(targets)} target and {len(shadows)} shadow students trained")
+
+    m, device = config.models, resolve_device(config.device)
+    base = Scorer.load(
+        m.student, m.student_revision, device, out / "base_scores.jsonl", config.attack.batch_size
+    )
+    base_lp = example_logprobs(base, c.records)
+    del base
+    labels = sorted({r.label for r in private})
+    ends = np.cumsum([len(p.records) for p in parts])
+    target_runs = [
+        _attack_student(d, p.records, base_lp[e - len(p.records) : e], labels, config, device)
+        for d, p, e in zip(targets, parts, ends, strict=True)
+    ]
+    shadow_runs = [_attack_student(d, c.records, base_lp, labels, config, device) for d in shadows]
+    _log("students scored and sampled")
+
+    scores = {"student_likelihood": np.concatenate([stat for stat, _ in target_runs])}
+    scores["student_likelihood_lira"] = lira_offline(
+        scores["student_likelihood"], np.stack([stat for stat, _ in shadow_runs])
+    )
+    # A student that never wrote a well-formed example has no samples to attack, and its
+    # statistics would all be 0; the sample attacks then run only once every student has samples.
+    runs = zip(targets + shadows, target_runs + shadow_runs, strict=True)
+    empty = [d.name for d, (_, samples) in runs if not samples]
+    if empty:
+        _log(f"no valid samples from {empty}; sample attacks skipped")
+    else:
+        jobs = [(samples, p.records) for (_, samples), p in zip(target_runs, parts, strict=True)]
+        scores["student_samples_copy"] = np.concatenate([copy_scores(*job) for job in jobs])
+        stats = _teacher_attack(config, shadow, out / "teacher_scores.jsonl").statistics(
+            jobs + [(samples, c.records) for _, samples in shadow_runs]
+        )
+        scores["student_samples_likelihood"] = np.concatenate(stats[: len(jobs)])
+        scores["student_samples_likelihood_lira"] = lira_offline(
+            scores["student_samples_likelihood"], np.stack(stats[len(jobs) :])
+        )
+    _log("attacks scored")
+
+    extra = {
+        "students": [d.name for d in targets],
+        "student_samples": [len(samples) for _, samples in target_runs],
+        "shadow_student_samples": [len(samples) for _, samples in shadow_runs],
+    }
+    return _write_metrics(out, config, c, scores, extra)
+
+
+# The pools and the condition's target and shadow release directories, generated if missing.
+def releases(config: Config) -> tuple[list[Record], list[Record], list[Path], list[Path]]:
     out, gen = config.paths.results_dir, config.generation
     if not pool_path(config, "private").exists():
         build_pools(config)
@@ -38,38 +135,60 @@ def run(config: Config) -> dict:
         )
         if gen.copy_filter:
             rel = copy_filter(rel, private, out / "releases" / f"game_{k:02d}_filtered")
-        targets.append(read_release(rel))
-        _log(f"target release {k}: {len(targets[-1].samples)} samples")
-    seed = config.seed + SHADOW_SEED
-    shadows = [read_release(p) for p in make_shadow_releases(shadow, config, out / "shadows", seed)]
-    _log(f"{len(shadows)} shadow releases")
+        targets.append(rel)
+    shadows = make_shadow_releases(shadow, config, out / "shadows", config.seed + SHADOW_SEED)
+    _log(f"{len(targets)} target and {len(shadows)} shadow releases")
+    return private, shadow, targets, shadows
 
-    parts = [candidates(r, private) for r in targets]
-    c = concat(parts)
-    jobs = [(r.public_samples(), p.records) for r, p in zip(targets, parts, strict=True)]
-    scores = {"copy": np.concatenate([copy_scores(*job) for job in jobs])}
+
+# One student's direct statistic on its candidates and its samples (as many as it was trained
+# on), both cached in its directory.
+def _attack_student(
+    student_dir: Path,
+    records: list[Record],
+    base_lp: np.ndarray,
+    labels: list[str],
+    config: Config,
+    device: torch.device,
+) -> tuple[np.ndarray, list[tuple[str, str]]]:
+    student = student_scorer(
+        student_dir, device, student_dir / "scores.jsonl", config.attack.batch_size
+    )
+    stat = example_logprobs(student, records) - base_lp
+    path = student_dir / "samples.jsonl"
+    if not path.exists():
+        info = read_student_info(student_dir)
+        samples = sample_student(
+            student,
+            info.num_samples,
+            labels,
+            config.generation,
+            config.training.max_length,
+            info.seed,
+        )
+        write_jsonl(path, ({"text": x, "label": y} for x, y in samples))
+    del student
+    if device.type == "cuda":
+        torch.cuda.empty_cache()
+    return stat, [(row["text"], row["label"]) for row in read_jsonl(path)]
+
+
+def _teacher_attack(config: Config, shadow: list[Record], cache_path: Path) -> LikelihoodAttack:
     model, tokenizer = load_teacher(config)
-    m = config.models
-    scorer = Scorer(
-        model,
-        tokenizer,
-        f"{m.teacher}@{m.teacher_revision}",
-        out / "scores.jsonl",
-        config.attack.batch_size,
+    m, a = config.models, config.attack
+    scorer = Scorer(model, tokenizer, f"{m.teacher}@{m.teacher_revision}", cache_path, a.batch_size)
+    return LikelihoodAttack(
+        scorer, config.generation.instruction, shadow, config.game.n, a.top_m, config.seed
     )
-    attack = LikelihoodAttack(
-        scorer, gen.instruction, shadow, config.game.n, config.attack.top_m, config.seed
-    )
-    stats = attack.statistics(jobs + [(s.public_samples(), c.records) for s in shadows])
-    scores["likelihood"] = np.concatenate(stats[: len(targets)])
-    scores["likelihood_lira"] = lira_offline(scores["likelihood"], np.stack(stats[len(targets) :]))
-    _log("attacks scored")
 
+
+def _write_metrics(
+    out: Path, config: Config, c: Candidates, scores: dict[str, np.ndarray], extra: dict
+) -> dict:
     control = shuffled(c, config.seed)
     metrics = {
         "config": config_to_dict(config),
-        "releases": [r.manifest.run_id for r in targets],
-        "samples": sum(len(r.samples) for r in targets),
+        **extra,
         "attacks": {
             name: {
                 "attack": summarize(s, c.member, c.group),
@@ -89,5 +208,10 @@ def _log(message: str) -> None:
 
 
 if __name__ == "__main__":
-    # python -m dleak.run configs/<name>.yaml
-    run(load_config(sys.argv[1]))
+    # python -m dleak.run configs/<name>.yaml            dataset attacks
+    # python -m dleak.run configs/<name>.yaml students   student attacks, after the dataset run
+    config = load_config(sys.argv[1])
+    if sys.argv[2:] == ["students"]:
+        run_students(config)
+    else:
+        run(config)

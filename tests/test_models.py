@@ -21,6 +21,7 @@ from dleak.students.api import (
     student_scorer,
     train_student,
 )
+from dleak.students.attacks import example_logprobs, sample_student
 
 pytestmark = pytest.mark.slow
 MODEL = "Qwen/Qwen3-0.6B"
@@ -127,22 +128,42 @@ def test_scored_tokens_are_the_trained_tokens(scorer):
     assert ids(f"{MESSAGE} {text}{TOPIC}") + ids(f" {label}") == ids(example(text, label))
 
 
-def test_student_learns_its_training_texts(scorer, tmp_path):
+@pytest.fixture(scope="module")
+def trained(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("student")
     game = make_game(RECORDS, n=2, num_prompts=2, num_nonmembers=4, seed=0)
-    rel = read_release(fake_release(game, RECORDS, SHADOW, tmp_path / "rel", 4, 1.0, seed=0))
+    rel = read_release(fake_release(game, RECORDS, SHADOW, tmp / "rel", 4, 1.0, seed=0))
     config = Config(
         name="test",
         device="cpu",
         models=Models(student=MODEL),
         training=Training(epochs=5, learning_rate=1e-3, batch_size=4),
     )
-    student_dir = train_student(tmp_path / "rel", config, tmp_path / "student", seed=0)
-    student = student_scorer(student_dir, torch.device("cpu"))
+    student_dir = train_student(tmp / "rel", config, tmp / "student", seed=0)
     released = {text for text, _ in rel.public_samples()}
     trained = [r for r in RECORDS if r.text in released]
     unseen = [r for r in RECORDS if r.text not in released]
+    return student_scorer(student_dir, torch.device("cpu")), trained, unseen
+
+
+def test_student_learns_its_training_texts(scorer, trained):
+    student, trained, unseen = trained
     pairs = [(MESSAGE, f" {r.text}") for r in trained + unseen]
     gain = student.score(pairs)[0] - scorer.score(pairs)[0]  # student over base model
     assert gain[: len(trained)].min() > gain[len(trained) :].max()
     labels = sorted({r.label for r in RECORDS})
     assert predict_labels(student, [r.text for r in trained], labels) == [r.label for r in trained]
+
+
+def test_student_likelihood_attack_separates_training_examples(scorer, trained):
+    student, trained, unseen = trained
+    stat = example_logprobs(student, trained + unseen) - example_logprobs(scorer, trained + unseen)
+    assert stat[: len(trained)].min() > stat[len(trained) :].max()
+
+
+def test_student_samples_are_examples_with_known_labels(trained):
+    student, _, _ = trained
+    labels = sorted({r.label for r in RECORDS})
+    samples = sample_student(student, 16, labels, Generation(), 64, seed=0)
+    assert len(samples) > 8  # an overfit student mostly writes well-formed examples
+    assert all(x and y in labels for x, y in samples)
