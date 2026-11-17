@@ -19,7 +19,8 @@ METHODS = ("plain", "paraphrase", "task_description", "dp", "numbers")
 
 
 # Entry point for every generation method. `records` must contain the text of every member
-# (the private pool plus any planted records). Writes the release to out_dir and returns it.
+# (the private pool plus any planted records). Writes the release to out_dir and returns it; a
+# finished release is returned as it is.
 def generate_release(
     game: Game,
     records: Sequence[Record],
@@ -30,8 +31,10 @@ def generate_release(
 ) -> Path:
     if method != "plain":
         raise NotImplementedError(f"method {method!r} (one of {METHODS})")
-    set_seed(seed)
     out_dir = Path(out_dir)
+    if (out_dir / "manifest.json").exists():  # written last, so the release is complete
+        return out_dir
+    set_seed(seed)
     gen = config.generation
     demos = demonstrations(game, records)
 
@@ -54,7 +57,8 @@ def generate_release(
         "method": method,
         "seed": seed,
         "teacher": [config.models.teacher, config.models.teacher_revision],
-        "generation": dataclasses.asdict(gen),
+        # The copy filter runs after generation, so filtered and unfiltered runs share shards.
+        "generation": dataclasses.asdict(dataclasses.replace(gen, copy_filter=False)),
     }
     samples = run_shards(
         game.prompts, sample_shard, out_dir / "shards", gen.prompts_per_shard, seed, run_key

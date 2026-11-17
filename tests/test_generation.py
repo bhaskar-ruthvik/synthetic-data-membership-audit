@@ -1,7 +1,9 @@
 import pytest
 
 from dleak.attacks.scorer import ScoreCache
+from dleak.config import Config, Generation
 from dleak.data.game import demonstrations, make_game
+from dleak.generation import api
 from dleak.generation.fake import fake_release
 from dleak.generation.prompts import build_messages
 from dleak.generation.shards import run_shards
@@ -84,3 +86,16 @@ def test_score_cache_survives_restart(tmp_path):
     with open(tmp_path / "scores.jsonl", "a") as f:
         f.write('{"key": "cut off')  # partial line from a disconnect
     assert ScoreCache(tmp_path / "scores.jsonl")[key] == (-3.5, 2)
+
+
+def test_filtered_condition_reuses_the_finished_release(tmp_path, monkeypatch):
+    rel = fake_release(small_game(), pool(), pool(prefix="dev"), tmp_path / "rel", 2, 0.5, seed=0)
+    before = (rel / "manifest.json").read_text()
+
+    def fail(*_):
+        raise AssertionError("regenerated a finished release")
+
+    monkeypatch.setattr(api, "load_teacher", fail)
+    config = Config(name="filtered", generation=Generation(copy_filter=True))
+    assert api.generate_release(small_game(), pool(), "plain", config, rel, seed=0) == rel
+    assert (rel / "manifest.json").read_text() == before

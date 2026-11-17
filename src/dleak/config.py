@@ -16,6 +16,9 @@ import yaml
 class Paths:
     data_dir: Path = Path("data")
     results_dir: Path = Path("results")
+    # Where the target and shadow releases live; defaults to results_dir. Conditions that differ
+    # only after generation (the copy filter) point here to share one set of releases.
+    releases_dir: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -122,7 +125,7 @@ def load_config(path: str | Path) -> Config:
 # Stored in each manifest alongside the git commit.
 def config_to_dict(config: Config) -> dict[str, Any]:
     d = dataclasses.asdict(config)
-    d["paths"] = {k: str(v) for k, v in d["paths"].items()}
+    d["paths"] = {k: str(v) if v else None for k, v in d["paths"].items()}
     return d
 
 

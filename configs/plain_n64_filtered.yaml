@@ -1,0 +1,22 @@
+# The plain_n64 releases and shadow releases after the copy filter (same games and samples).
+name: plain_n64_filtered
+seed: 0
+paths:
+  data_dir: ${DLEAK_ROOT}/data
+  results_dir: ${DLEAK_ROOT}/results/plain_n64_filtered
+  releases_dir: ${DLEAK_ROOT}/results/plain_n64
+models:
+  teacher: Qwen/Qwen3-8B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 64
+  num_prompts: 8
+  num_nonmembers: 400
+  num_games: 13
+generation:
+  method: plain
+  copy_filter: true
+  samples_per_prompt: 16
+attack:
+  num_shadows: 32
+  batch_size: 32

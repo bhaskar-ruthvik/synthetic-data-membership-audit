@@ -122,7 +122,7 @@ def run_students(config: Config) -> dict:
 
 # The pools and the condition's target and shadow release directories, generated if missing.
 def releases(config: Config) -> tuple[list[Record], list[Record], list[Path], list[Path]]:
-    out, gen = config.paths.results_dir, config.generation
+    out, gen = config.paths.releases_dir or config.paths.results_dir, config.generation
     if not pool_path(config, "private").exists():
         build_pools(config)
     private = read_pool(pool_path(config, "private"))
