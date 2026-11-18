@@ -4,7 +4,14 @@ import numpy as np
 
 from dleak.data.game import make_game
 from dleak.eval.candidates import candidates, concat, shuffled
-from dleak.eval.metrics import auroc, bootstrap, summarize, tpr_at_fpr
+from dleak.eval.metrics import (
+    auroc,
+    bootstrap,
+    calibrated_rates,
+    calibration_split,
+    summarize,
+    tpr_at_fpr,
+)
 from dleak.generation.fake import fake_release
 from dleak.io import Record, read_release
 
@@ -53,7 +60,8 @@ def test_interval_covers_estimate():
     group = np.array([f"p{i // 4}" for i in range(100)] + [f"n{i}" for i in range(300)])
     lo, hi = bootstrap(auroc, scores, member, group, n_boot=200)
     assert lo < auroc(scores, member) < hi
-    assert "tpr_at_0.1pct" not in summarize(scores, member, group, n_boot=50)
+    cal = calibration_split(group, member, seed=0)
+    assert "tpr_at_0.1pct" not in summarize(scores, member, group, cal, n_boot=50)
 
 
 def test_shuffled_control_at_chance_and_keeps_label_mix(tmp_path):
@@ -82,3 +90,42 @@ def test_joint_resampling_keeps_games_whole():
 
     assert bootstrap(balanced, game.astype(float), member, game, n_boot=50, joint=True) == (1, 1)
     assert bootstrap(balanced, game.astype(float), member, game, n_boot=50)[0] == 0
+
+
+def test_calibration_split_halves_every_game_and_side_and_keeps_prompts_whole(tmp_path):
+    c = concat([candidates(r, POOL) for r in releases(tmp_path)])
+    games = np.array([g.split("/")[0] for g in c.group])
+    for seed in range(20):
+        cal = calibration_split(c.group, c.member, seed)
+        for g in set(c.group):
+            assert len(set(cal[c.group == g])) == 1
+        for game in set(games):
+            for side in (c.member, ~c.member):
+                units = set(c.group[(games == game) & side])
+                assert len(set(c.group[(games == game) & side & cal])) == len(units) // 2
+
+
+def test_calibrated_threshold_keeps_test_fpr_at_target():
+    # Membership-blind scores with 100 calibration non-members, where a k/n threshold would give
+    # about 2% FPR on fresh non-members; averaged over draws the test FPR stays near 1%.
+    member = np.array([False] * 200 + [True] * 200)
+    group = np.array([f"g/{i}" for i in range(400)])
+    cal = calibration_split(group, member, seed=0)
+    rng = np.random.default_rng(0)
+    fprs = [calibrated_rates(rng.normal(size=400), member, cal, 0.01)[1] for _ in range(4000)]
+    assert np.mean(fprs) < 0.012  # expected 1/101; a k/n threshold gives 2/101
+    assert calibrated_rates(member.astype(float), member, cal, 0.01) == (1.0, 0.0)
+    # Below 99 calibration non-members no threshold keeps 1% FPR, so nothing is flagged.
+    few = calibration_split(group[150:], member[150:], seed=0)  # 25 calibration non-members
+    assert calibrated_rates(member[150:].astype(float), member[150:], few, 0.01) == (0.0, 0.0)
+
+
+def test_threshold_ignores_the_test_half():
+    rng = np.random.default_rng(0)
+    member = rng.random(2000) < 0.5
+    group = np.array([f"g/{i}" for i in range(2000)])
+    cal = calibration_split(group, member, seed=0)
+    scores = rng.normal(size=2000)
+    moved = np.where(cal, scores, scores + 100.0)  # only test scores change
+    a, b = calibrated_rates(scores, member, cal, 0.01), calibrated_rates(moved, member, cal, 0.01)
+    assert a[1] < 0.05 and b == (1.0, 1.0)  # the same threshold now flags every test candidate

@@ -15,7 +15,7 @@ from dleak.config import Config, config_to_dict, load_config
 from dleak.data.banking77 import build_pools, pool_path
 from dleak.data.game import make_games
 from dleak.eval.candidates import Candidates, candidates, concat, shuffled
-from dleak.eval.metrics import summarize
+from dleak.eval.metrics import calibration_split, summarize
 from dleak.generation.api import generate_release, load_teacher
 from dleak.generation.copy_filter import copy_filter
 from dleak.io import Record, read_jsonl, read_pool, read_release, read_student_info, write_jsonl
@@ -200,21 +200,23 @@ def _write_metrics(
     control = shuffled(c, config.seed)
     games = np.array([g.split("/")[0] for g in c.group])  # groups are "<release>/<unit>"
     attack_group, control_group = (games, games) if by_game else (c.group, control.group)
+    # One split for every attack and the control.
+    cal = calibration_split(c.group, c.member, config.seed)
     metrics = {
         "config": config_to_dict(config),
         **extra,
         "attacks": {
             name: {
-                "attack": summarize(s, c.member, attack_group, joint=by_game),
+                "attack": summarize(s, c.member, attack_group, cal, joint=by_game),
                 "shuffled_label_control": summarize(
-                    s, control.member, control_group, joint=by_game
+                    s, control.member, control_group, cal, joint=by_game
                 ),
             }
             for name, s in scores.items()
         },
     }
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
-    np.savez(out / "scores.npz", member=c.member, group=c.group, **scores)
+    np.savez(out / "scores.npz", member=c.member, group=c.group, cal=cal, **scores)
     _log(json.dumps({k: round(v["attack"]["auroc"], 3) for k, v in metrics["attacks"].items()}))
     return metrics
 
