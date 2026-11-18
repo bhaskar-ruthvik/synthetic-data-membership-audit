@@ -11,8 +11,9 @@ from dleak.io import Game, PromptSpec, Record
 # Used once per experiment, before generation. Each prompt holds n records of one label, and no
 # record appears in two prompts, so membership is unambiguous per record. Prompts and non-members
 # cycle through the labels, so with num_prompts a multiple of the label count both sides have the
-# same label mix and an attack cannot win by label alone. Half the planted records (rounded down)
-# are inserted into prompts of their label; the rest are held out as non-members.
+# same label mix and an attack cannot win by label alone. Planted records are grouped by label and
+# kind (the id up to its last "-", e.g. one canary rung); half of each group (rounded down) is
+# inserted into prompts of its label and the rest held out as non-members.
 def make_game(
     pool: Sequence[Record],
     n: int,
@@ -31,9 +32,15 @@ def make_game(
     for ids in by_label.values():
         rng.shuffle(ids)
 
-    planted = sorted(planted, key=lambda r: r.id)
-    rng.shuffle(planted)
-    inserted, held_out = planted[: len(planted) // 2], planted[len(planted) // 2 :]
+    groups: dict[tuple[str, str], list[Record]] = defaultdict(list)
+    for r in sorted(planted, key=lambda r: r.id):
+        groups[(r.label, r.id.rsplit("-", 1)[0])].append(r)
+    inserted, held_out = [], []
+    for key in sorted(groups):
+        rng.shuffle(groups[key])
+        half = len(groups[key]) // 2
+        inserted += groups[key][:half]
+        held_out += groups[key][half:]
 
     prompt_labels = [labels[i % len(labels)] for i in range(num_prompts)]
     slots: list[list[str]] = [[] for _ in prompt_labels]
@@ -62,7 +69,7 @@ def make_game(
         seed=seed,
         prompts=tuple(prompts),
         nonmember_ids=tuple(nonmembers),
-        planted_ids=tuple(r.id for r in planted),
+        planted_ids=tuple(r.id for r in sorted(planted, key=lambda r: r.id)),
     )
 
 

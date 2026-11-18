@@ -19,6 +19,9 @@ class Paths:
     # Where the target and shadow releases live; defaults to results_dir. Conditions that differ
     # only after generation (the copy and attack-matched filters) point here to share releases.
     releases_dir: Path | None = None
+    # Where the shadow releases live; defaults to <releases_dir>/shadows. Conditions whose shadow
+    # games match (same n, num_prompts, seed and generation settings) share them.
+    shadows_dir: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,8 @@ class GameConfig:
     num_nonmembers: int = 32  # per game
     # One game cannot hold enough prompts at large n, so a condition runs several games.
     num_games: int = 1
+    # Canaries per label for each rung of the ladder (data.canaries), planted in every game.
+    canaries_per_label: int = 0
 
 
 @dataclass(frozen=True)

@@ -65,6 +65,9 @@ def generate_release(
         "teacher": [config.models.teacher, config.models.teacher_revision],
         "generation": generation,
     }
+    if game.planted_ids:  # planted texts are not in any pool file, so the key holds them
+        by_id = {r.id: r.text for r in records}
+        run_key["planted"] = {i: by_id[i] for i in game.planted_ids}
     # Checks the run key, so a finished release is reused only for the same game and settings.
     samples = run_shards(
         game.prompts, sample_shard, out_dir / "shards", gen.prompts_per_shard, seed, run_key

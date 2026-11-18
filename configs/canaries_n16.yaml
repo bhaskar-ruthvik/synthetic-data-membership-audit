@@ -1,0 +1,24 @@
+# Canary ladder at n = 16: 4 canaries per label for each rung, half planted in each of 20 games
+# (24 prompts, 3 per label), and 8,000 real non-members. Shadow games match students_n16, so its
+# shadow releases are reused.
+name: canaries_n16
+seed: 0
+paths:
+  data_dir: ${DLEAK_ROOT}/data
+  results_dir: ${DLEAK_ROOT}/results/canaries_n16
+  shadows_dir: ${DLEAK_ROOT}/results/students_n16/shadows
+models:
+  teacher: Qwen/Qwen3-8B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 16
+  num_prompts: 24
+  num_nonmembers: 400
+  num_games: 20
+  canaries_per_label: 4
+generation:
+  method: plain
+  samples_per_prompt: 16
+attack:
+  num_shadows: 32
+  batch_size: 32

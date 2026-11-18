@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
 import time
@@ -13,11 +14,20 @@ from dleak.attacks.likelihood import LikelihoodAttack, lira_offline, make_shadow
 from dleak.attacks.scorer import Scorer
 from dleak.config import Config, config_to_dict, load_config
 from dleak.data.banking77 import build_pools, pool_path
+from dleak.data.canaries import RUNGS, add_copies, make_canaries, rung, secret
 from dleak.data.game import make_games
-from dleak.eval.candidates import Candidates, candidates, concat, shuffled
+from dleak.eval.candidates import Candidates, candidates, concat, shuffled, subset
 from dleak.eval.metrics import calibration_split, summarize
 from dleak.generation.api import apply_filters, generate_release, teacher_scorer
-from dleak.io import Record, read_jsonl, read_pool, read_release, read_student_info, write_jsonl
+from dleak.io import (
+    Record,
+    read_jsonl,
+    read_pool,
+    read_release,
+    read_student_info,
+    write_jsonl,
+    write_pool,
+)
 from dleak.runtime import resolve_device
 from dleak.students.api import STUDENT_DTYPE, student_scorer, train_student
 from dleak.students.attacks import example_logprobs, sample_student
@@ -30,14 +40,19 @@ SHADOW_SEED = 1000  # offset that keeps shadow seeds apart from target seeds
 # Every step resumes from what is already on disk.
 def run(config: Config) -> dict:
     out = config.paths.results_dir
-    private, shadow, target_dirs, shadow_dirs = releases(config)
+    records, shadow, target_dirs, shadow_dirs = releases(config)
     targets = [read_release(d) for d in target_dirs]
     shadows = [read_release(d) for d in shadow_dirs]
 
-    parts = [candidates(r, private) for r in targets]
+    parts = [candidates(r, records) for r in targets]
     c = concat(parts)
     jobs = [(r.public_samples(), p.records) for r, p in zip(targets, parts, strict=True)]
     scores = {"copy": np.concatenate([copy_scores(*job) for job in jobs])}
+    if any(rung(r.id) for r in c.records):
+        # The copy attack on each canary's planted part alone (see data.canaries.secret).
+        scores["copy_secret"] = np.concatenate(
+            [copy_scores(s, [dataclasses.replace(r, text=secret(r)) for r in rs]) for s, rs in jobs]
+        )
     stats = _teacher_attack(config, shadow, out / "scores.jsonl").statistics(
         jobs + [(s.public_samples(), c.records) for s in shadows]
     )
@@ -58,8 +73,8 @@ def run(config: Config) -> dict:
 # on the same candidates as the dataset attacks.
 def run_students(config: Config) -> dict:
     out = config.paths.results_dir / "students"
-    private, shadow, target_dirs, shadow_dirs = releases(config)
-    parts = [candidates(read_release(d), private) for d in target_dirs]
+    records, shadow, target_dirs, shadow_dirs = releases(config)
+    parts = [candidates(read_release(d), records) for d in target_dirs]
     c = concat(parts)
 
     # All students are trained before any is attacked.
@@ -124,23 +139,33 @@ def run_students(config: Config) -> dict:
     return _write_metrics(out, config, c, scores, extra, by_game=True)
 
 
-# The pools and the condition's target and shadow release directories, generated if missing.
+# The candidate records (the private pool and any canaries), the shadow pool, and the condition's
+# target and shadow release directories, generated if missing.
 def releases(config: Config) -> tuple[list[Record], list[Record], list[Path], list[Path]]:
     out, gen = config.paths.releases_dir or config.paths.results_dir, config.generation
     if not pool_path(config, "private").exists():
         build_pools(config)
     private = read_pool(pool_path(config, "private"))
     shadow = read_pool(pool_path(config, "shadow"))
+    canaries = []
+    if config.game.canaries_per_label:
+        dev = read_pool(pool_path(config, "dev"))
+        canaries = make_canaries(dev, config.game.canaries_per_label, config.seed)
+        write_pool(out / "canaries.jsonl", canaries)  # the texts, for later analysis
+    records = private + canaries
 
     targets = []
-    for k, game in enumerate(make_games(private, config.game, config.seed)):
+    for k, game in enumerate(make_games(private, config.game, config.seed, canaries)):
         rel = generate_release(
-            game, private, gen.method, config, out / "releases" / f"game_{k:02d}", config.seed + k
+            game, records, gen.method, config, out / "releases" / f"game_{k:02d}", config.seed + k
         )
-        targets.append(apply_filters(rel, private, config))
-    shadows = make_shadow_releases(shadow, config, out / "shadows", config.seed + SHADOW_SEED)
+        if canaries:
+            rel = add_copies(rel, canaries, rel.with_name(f"{rel.name}_copies"))
+        targets.append(apply_filters(rel, records, config))
+    shadows_dir = config.paths.shadows_dir or out / "shadows"
+    shadows = make_shadow_releases(shadow, config, shadows_dir, config.seed + SHADOW_SEED)
     _log(f"{len(targets)} target and {len(shadows)} shadow releases")
-    return private, shadow, targets, shadows
+    return records, shadow, targets, shadows
 
 
 # One student's direct statistic on its candidates and its samples (as many as it was trained
@@ -186,8 +211,9 @@ def _teacher_attack(config: Config, shadow: list[Record], cache_path: Path) -> L
     )
 
 
-# by_game: confidence intervals resample whole games (see eval.metrics.bootstrap), for attacks on
-# one student per game.
+# Real records are reported under "attacks"; each canary rung, scored against its own held-out
+# canaries, under "canaries". by_game: confidence intervals resample whole games (see
+# eval.metrics.bootstrap), for attacks on one student per game.
 def _write_metrics(
     out: Path,
     config: Config,
@@ -196,28 +222,50 @@ def _write_metrics(
     extra: dict,
     by_game: bool = False,
 ) -> dict:
-    control = shuffled(c, config.seed)
-    games = np.array([g.split("/")[0] for g in c.group])  # groups are "<release>/<unit>"
-    attack_group, control_group = (games, games) if by_game else (c.group, control.group)
-    # One split for every attack and the control.
-    cal = calibration_split(c.group, c.member, config.seed)
+    kind = np.array([rung(r.id) or "real" for r in c.records])
     metrics = {
         "config": config_to_dict(config),
         **extra,
-        "attacks": {
-            name: {
-                "attack": summarize(s, c.member, attack_group, cal, joint=by_game),
-                "shuffled_label_control": summarize(
-                    s, control.member, control_group, cal, joint=by_game
-                ),
-            }
-            for name, s in scores.items()
-        },
+        "attacks": _summaries(c, scores, kind == "real", config.seed, by_game),
     }
+    if (kind != "real").any():
+        metrics["canaries"] = {
+            name: _summaries(c, scores, kind == name, config.seed, by_game) for name in RUNGS
+        }
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
-    np.savez(out / "scores.npz", member=c.member, group=c.group, cal=cal, **scores)
+    np.savez(out / "scores.npz", member=c.member, group=c.group, kind=kind, **scores)
     _log(json.dumps({k: round(v["attack"]["auroc"], 3) for k, v in metrics["attacks"].items()}))
     return metrics
+
+
+# Every attack and its shuffled-label control on the candidates in mask, with one calibration split
+# shared by all of them. Canaries recur in every game (inserted in some, held out in others), so a
+# rung's unit is the canary: intervals resample whole canaries, and the calibration half is half of
+# the canaries, so thresholds are never set on the canaries they are tested on. This holds for the
+# student stage too, where canary identity, not the per-game student, is the resampling unit.
+def _summaries(
+    c: Candidates, scores: dict[str, np.ndarray], mask: np.ndarray, seed: int, by_game: bool
+) -> dict:
+    c = subset(c, mask)
+    control = shuffled(c, seed)
+    if any(rung(r.id) for r in c.records):
+        ids = np.array([f"canary/{r.id}" for r in c.records])
+        attack_group = control_group = ids
+        cal = calibration_split(ids, np.zeros(len(ids), dtype=bool), seed)
+        by_game = True  # joint resampling: a canary's member and non-member draws go together
+    else:
+        games = np.array([g.split("/")[0] for g in c.group])  # groups are "<release>/<unit>"
+        attack_group, control_group = (games, games) if by_game else (c.group, control.group)
+        cal = calibration_split(c.group, c.member, seed)
+    return {
+        name: {
+            "attack": summarize(s[mask], c.member, attack_group, cal, joint=by_game),
+            "shuffled_label_control": summarize(
+                s[mask], control.member, control_group, cal, joint=by_game
+            ),
+        }
+        for name, s in scores.items()
+    }
 
 
 def _log(message: str) -> None:

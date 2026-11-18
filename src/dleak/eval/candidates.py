@@ -44,6 +44,15 @@ def concat(parts: Sequence[Candidates]) -> Candidates:
     )
 
 
+# Used to report real records and each canary rung separately.
+def subset(c: Candidates, mask: np.ndarray) -> Candidates:
+    return Candidates(
+        records=[r for r, m in zip(c.records, mask, strict=True) if m],
+        member=c.member[mask],
+        group=c.group[mask],
+    )
+
+
 # Shuffled-label control: membership is permuted within each topic label, so it is unrelated to
 # the release. Any attack must score at chance on it; a higher score means the attack picks up
 # something other than membership (e.g. a property of the candidates themselves).
