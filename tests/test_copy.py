@@ -1,6 +1,7 @@
 import random
 
 import numpy as np
+import pytest
 
 from dleak.attacks.copy import copy_scores
 from dleak.data.game import make_game
@@ -63,3 +64,12 @@ def test_copy_filter_catches_short_records(tmp_path):
     game = make_game(short, n=2, num_prompts=2, num_nonmembers=2, seed=0)
     rel = fake_release(game, short, DEV, tmp_path / "rel", 4, 1.0, seed=0)
     assert not read_release(copy_filter(rel, short, tmp_path / "filtered")).samples
+
+
+def test_finished_filtered_release_is_reused_only_for_its_source(tmp_path):
+    out = copy_filter(release(tmp_path, 0.5), PRIVATE, tmp_path / "filtered")
+    before = (out / "manifest.json").read_text()
+    assert copy_filter(tmp_path / "rel", PRIVATE, out) == out
+    assert (out / "manifest.json").read_text() == before
+    with pytest.raises(ValueError, match="another filtered release"):
+        copy_filter(tmp_path / "rel", PRIVATE, out, min_words=4)

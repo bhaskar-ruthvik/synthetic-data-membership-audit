@@ -25,9 +25,9 @@ def set_seed(seed: int) -> None:
     torch.manual_seed(seed)
 
 
-# Used wherever a model is loaded (teacher, scorer, students).
-def load_model(name: str, revision: str, device: torch.device):
+# Used wherever a model is loaded (teacher, scorer, students). Defaults to bfloat16 on GPU.
+def load_model(name: str, revision: str, device: torch.device, dtype: torch.dtype | None = None):
     tokenizer = AutoTokenizer.from_pretrained(name, revision=revision)
-    dtype = torch.float32 if device.type == "cpu" else torch.bfloat16
+    dtype = dtype or (torch.float32 if device.type == "cpu" else torch.bfloat16)
     model = AutoModelForCausalLM.from_pretrained(name, revision=revision, dtype=dtype)
     return model.to(device).eval(), tokenizer

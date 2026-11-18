@@ -32,8 +32,6 @@ def generate_release(
     if method != "plain":
         raise NotImplementedError(f"method {method!r} (one of {METHODS})")
     out_dir = Path(out_dir)
-    if (out_dir / "manifest.json").exists():  # written last, so the release is complete
-        return out_dir
     set_seed(seed)
     gen = config.generation
     demos = demonstrations(game, records)
@@ -60,9 +58,12 @@ def generate_release(
         # The copy filter runs after generation, so filtered and unfiltered runs share shards.
         "generation": dataclasses.asdict(dataclasses.replace(gen, copy_filter=False)),
     }
+    # Checks the run key, so a finished release is reused only for the same game and settings.
     samples = run_shards(
         game.prompts, sample_shard, out_dir / "shards", gen.prompts_per_shard, seed, run_key
     )
+    if (out_dir / "manifest.json").exists():  # written last, so the release is complete
+        return out_dir
     manifest = Manifest(
         run_id=out_dir.name,
         method=method,

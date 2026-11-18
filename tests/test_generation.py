@@ -88,14 +88,33 @@ def test_score_cache_survives_restart(tmp_path):
     assert ScoreCache(tmp_path / "scores.jsonl")[key] == (-3.5, 2)
 
 
+def fake_teacher(monkeypatch, calls):
+    monkeypatch.setattr(api, "load_teacher", lambda config: (None, None))
+    monkeypatch.setattr(api, "render", lambda tokenizer, messages: str(messages))
+
+    def sample(model, tokenizer, prefixes, gen, seed):
+        calls.append(len(prefixes))
+        return [[f"reply {seed} {i}" for i in range(gen.samples_per_prompt)] for _ in prefixes]
+
+    monkeypatch.setattr(api, "sample", sample)
+
+
 def test_filtered_condition_reuses_the_finished_release(tmp_path, monkeypatch):
-    rel = fake_release(small_game(), pool(), pool(prefix="dev"), tmp_path / "rel", 2, 0.5, seed=0)
-    before = (rel / "manifest.json").read_text()
-
-    def fail(*_):
-        raise AssertionError("regenerated a finished release")
-
-    monkeypatch.setattr(api, "load_teacher", fail)
-    config = Config(name="filtered", generation=Generation(copy_filter=True))
-    assert api.generate_release(small_game(), pool(), "plain", config, rel, seed=0) == rel
+    calls = []
+    fake_teacher(monkeypatch, calls)
+    rel = api.generate_release(small_game(), pool(), "plain", Config(name="plain"), tmp_path, 0)
+    before, sampled = (rel / "manifest.json").read_text(), len(calls)
+    filtered = Config(name="filtered", generation=Generation(copy_filter=True))
+    assert api.generate_release(small_game(), pool(), "plain", filtered, tmp_path, 0) == rel
+    assert len(calls) == sampled  # nothing resampled
     assert (rel / "manifest.json").read_text() == before
+
+
+def test_finished_release_of_another_game_or_setting_is_rejected(tmp_path, monkeypatch):
+    fake_teacher(monkeypatch, [])
+    api.generate_release(small_game(), pool(), "plain", Config(name="t"), tmp_path, 0)
+    with pytest.raises(ValueError, match="different game or setting"):
+        api.generate_release(small_game(seed=1), pool(), "plain", Config(name="t"), tmp_path, 0)
+    hotter = Config(name="t", generation=Generation(temperature=0.5))
+    with pytest.raises(ValueError, match="different game or setting"):
+        api.generate_release(small_game(), pool(), "plain", hotter, tmp_path, 0)

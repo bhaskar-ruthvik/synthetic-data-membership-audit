@@ -17,6 +17,7 @@ from dleak.runtime import load_model, resolve_device, set_seed
 # A student is trained on every token of MESSAGE text TOPIC label, so one model serves the student
 # likelihood attack (the message part), sampling (from MESSAGE) and label prediction (after TOPIC).
 MESSAGE, TOPIC = "Message:", "\nTopic:"
+STUDENT_DTYPE = torch.float32  # for attacking students and their base model
 
 
 # Used by training and by the student attacks.
@@ -28,10 +29,14 @@ def example(text: str, label: str) -> str:
 # out_dir; a student that already finished is not retrained.
 def train_student(release_dir: str | Path, config: Config, out_dir: str | Path, seed: int) -> Path:
     out_dir = Path(out_dir)
+    t, m = config.training, config.models
     if (out_dir / "student.json").exists():
+        info = read_student_info(out_dir)
+        setting = (str(release_dir), m.student, m.student_revision, seed, dataclasses.asdict(t))
+        if (info.release_dir, info.model, info.revision, info.seed, info.training) != setting:
+            raise ValueError(f"{out_dir} holds a student of another release or setting")
         return out_dir
     set_seed(seed)
-    t, m = config.training, config.models
     model, tok = load_model(m.student, m.student_revision, resolve_device(config.device))
     lora = LoraConfig(
         r=t.lora_rank,
@@ -79,7 +84,8 @@ def train_student(release_dir: str | Path, config: Config, out_dir: str | Path, 
     return out_dir
 
 
-# The trained student as a scorer, for the student attacks and utility evaluation.
+# The trained student as a scorer, for the student attacks and utility evaluation. Loaded in
+# float32: merging the LoRA update into bfloat16 weights would round much of it away.
 def student_scorer(
     student_dir: str | Path,
     device: torch.device,
@@ -87,9 +93,9 @@ def student_scorer(
     batch_size: int = 8,
 ) -> Scorer:
     info = read_student_info(student_dir)
-    model, tok = load_model(info.model, info.revision, device)
+    model, tok = load_model(info.model, info.revision, device, STUDENT_DTYPE)
     model = PeftModel.from_pretrained(model, student_dir).merge_and_unload().eval()
-    model_id = f"student:{Path(student_dir).resolve()}"
+    model_id = f"student:{Path(student_dir).resolve()}:{STUDENT_DTYPE}"
     return Scorer(model, tok, model_id, cache_path, batch_size)
 
 

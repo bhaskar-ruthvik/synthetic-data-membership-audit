@@ -20,7 +20,7 @@ from dleak.generation.api import generate_release, load_teacher
 from dleak.generation.copy_filter import copy_filter
 from dleak.io import Record, read_jsonl, read_pool, read_release, read_student_info, write_jsonl
 from dleak.runtime import resolve_device
-from dleak.students.api import student_scorer, train_student
+from dleak.students.api import STUDENT_DTYPE, student_scorer, train_student
 from dleak.students.attacks import example_logprobs, sample_student
 
 SHADOW_SEED = 1000  # offset that keeps shadow seeds apart from target seeds
@@ -63,7 +63,7 @@ def run_students(config: Config) -> dict:
     parts = [candidates(read_release(d), private) for d in target_dirs]
     c = concat(parts)
 
-    # All students are trained first, so no student trains while the teacher is loaded.
+    # All students are trained before any is attacked.
     seed = config.seed + SHADOW_SEED
     targets = [
         train_student(d, config, out / f"game_{k:02d}", config.seed + k)
@@ -77,11 +77,16 @@ def run_students(config: Config) -> dict:
 
     m, device = config.models, resolve_device(config.device)
     base = Scorer.load(
-        m.student, m.student_revision, device, out / "base_scores.jsonl", config.attack.batch_size
+        m.student,
+        m.student_revision,
+        device,
+        out / "base_scores.jsonl",
+        config.attack.batch_size,
+        STUDENT_DTYPE,
     )
     base_lp = example_logprobs(base, c.records)
     del base
-    labels = sorted({r.label for r in private})
+    labels = sorted({r.label for r in shadow})  # the attacker's label vocabulary
     ends = np.cumsum([len(p.records) for p in parts])
     target_runs = [
         _attack_student(d, p.records, base_lp[e - len(p.records) : e], labels, config, device)
@@ -117,7 +122,7 @@ def run_students(config: Config) -> dict:
         "student_samples": [len(samples) for _, samples in target_runs],
         "shadow_student_samples": [len(samples) for _, samples in shadow_runs],
     }
-    return _write_metrics(out, config, c, scores, extra)
+    return _write_metrics(out, config, c, scores, extra, by_game=True)
 
 
 # The pools and the condition's target and shadow release directories, generated if missing.
@@ -155,7 +160,7 @@ def _attack_student(
         student_dir, device, student_dir / "scores.jsonl", config.attack.batch_size
     )
     stat = example_logprobs(student, records) - base_lp
-    path = student_dir / "samples.jsonl"
+    path = student_dir / f"samples_{str(STUDENT_DTYPE).removeprefix('torch.')}.jsonl"
     if not path.exists():
         info = read_student_info(student_dir)
         samples = sample_student(
@@ -182,17 +187,28 @@ def _teacher_attack(config: Config, shadow: list[Record], cache_path: Path) -> L
     )
 
 
+# by_game: confidence intervals resample whole games (see eval.metrics.bootstrap), for attacks on
+# one student per game.
 def _write_metrics(
-    out: Path, config: Config, c: Candidates, scores: dict[str, np.ndarray], extra: dict
+    out: Path,
+    config: Config,
+    c: Candidates,
+    scores: dict[str, np.ndarray],
+    extra: dict,
+    by_game: bool = False,
 ) -> dict:
     control = shuffled(c, config.seed)
+    games = np.array([g.split("/")[0] for g in c.group])  # groups are "<release>/<unit>"
+    attack_group, control_group = (games, games) if by_game else (c.group, control.group)
     metrics = {
         "config": config_to_dict(config),
         **extra,
         "attacks": {
             name: {
-                "attack": summarize(s, c.member, c.group),
-                "shuffled_label_control": summarize(s, control.member, control.group),
+                "attack": summarize(s, c.member, attack_group, joint=by_game),
+                "shuffled_label_control": summarize(
+                    s, control.member, control_group, joint=by_game
+                ),
             }
             for name, s in scores.items()
         },

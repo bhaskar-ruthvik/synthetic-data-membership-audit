@@ -39,9 +39,11 @@ class Scorer:
         device: torch.device,
         cache_path: str | Path | None = None,
         batch_size: int = 8,
+        dtype: torch.dtype | None = None,
     ) -> Scorer:
-        model, tokenizer = load_model(name, revision, device)
-        return cls(model, tokenizer, f"{name}@{revision}", cache_path, batch_size)
+        model, tokenizer = load_model(name, revision, device, dtype)
+        model_id = f"{name}@{revision}" + (f":{dtype}" if dtype else "")  # scores differ by dtype
+        return cls(model, tokenizer, model_id, cache_path, batch_size)
 
     # Returns the summed log-probability of each text's tokens and the token counts.
     def score(self, pairs: Sequence[tuple[str, str]]) -> tuple[np.ndarray, np.ndarray]:

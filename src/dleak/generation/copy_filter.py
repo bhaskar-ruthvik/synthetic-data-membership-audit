@@ -12,7 +12,8 @@ MIN_WORDS = 8
 
 # Copy filter (defense, and the basis of the beyond-copying analysis). The publisher drops every
 # sample that shares a run of MIN_WORDS words with any private record. Records shorter than that
-# are matched whole, since otherwise a verbatim copy of a short query would pass the filter.
+# are matched whole, since otherwise a verbatim copy of a short query would pass the filter. A
+# finished filtered release is returned as it is.
 def copy_filter(
     release_dir: str | Path,
     private: Sequence[Record],
@@ -20,6 +21,16 @@ def copy_filter(
     min_words: int = MIN_WORDS,
 ) -> Path:
     release = read_release(release_dir)
+    if (Path(out_dir) / "manifest.json").exists():  # finished; rewriting it races other jobs
+        done = read_release(out_dir).manifest
+        same = (done.game, done.seed, done.config["copy_filter"]["min_words"]) == (
+            release.manifest.game,
+            release.manifest.seed,
+            min_words,
+        )
+        if not same:
+            raise ValueError(f"{out_dir} holds another filtered release")
+        return Path(out_dir)
     protected: dict[int, set[tuple[str, ...]]] = {}
     for r in private:
         tokens = words(r.text)

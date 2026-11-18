@@ -10,9 +10,9 @@ from dleak.io import Game, PromptSpec, Record
 
 # Used once per experiment, before generation. Each prompt holds n records of one label, and no
 # record appears in two prompts, so membership is unambiguous per record. Prompts and non-members
-# cycle through the labels, so both sides have the same label mix and an attack cannot win by
-# label alone. Half the planted records (rounded down) are inserted into prompts of their label;
-# the rest are held out as non-members.
+# cycle through the labels, so with num_prompts a multiple of the label count both sides have the
+# same label mix and an attack cannot win by label alone. Half the planted records (rounded down)
+# are inserted into prompts of their label; the rest are held out as non-members.
 def make_game(
     pool: Sequence[Record],
     n: int,

@@ -42,5 +42,6 @@ def _check_run_key(shard_dir: Path, run_key: dict[str, Any]) -> None:
     key_path = shard_dir / "run_key.txt"
     if key_path.exists() and key_path.read_text() != digest:
         raise ValueError(f"{shard_dir} holds shards from a different game or setting")
-    shard_dir.mkdir(parents=True, exist_ok=True)
-    key_path.write_text(digest)
+    if not key_path.exists():  # rewriting it would race jobs that share the release
+        shard_dir.mkdir(parents=True, exist_ok=True)
+        key_path.write_text(digest)

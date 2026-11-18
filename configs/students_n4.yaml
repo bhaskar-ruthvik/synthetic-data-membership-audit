@@ -1,0 +1,21 @@
+# Student leakage at n = 4: 50 target students, each trained on a full-size release of its own
+# game (48 prompts, 6 per label, 768 samples), and 2,000 non-members over the 50 games.
+name: students_n4
+seed: 0
+paths:
+  data_dir: ${DLEAK_ROOT}/data
+  results_dir: ${DLEAK_ROOT}/results/students_n4
+models:
+  teacher: Qwen/Qwen3-8B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 4
+  num_prompts: 48
+  num_nonmembers: 40
+  num_games: 50
+generation:
+  method: plain
+  samples_per_prompt: 16
+attack:
+  num_shadows: 32
+  batch_size: 32

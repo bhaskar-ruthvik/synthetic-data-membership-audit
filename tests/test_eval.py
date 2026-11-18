@@ -66,3 +66,19 @@ def test_shuffled_control_at_chance_and_keeps_label_mix(tmp_path):
         return Counter(r.label for r, m in zip(cands.records, cands.member, strict=True) if m)
 
     assert mix(s) == mix(c)
+
+
+def test_joint_resampling_keeps_games_whole():
+    # Every candidate of a game is scored by that game's student, so a resample must take a game's
+    # members and non-members together. Here score = game index and each game has 3 of each.
+    games = 30
+    member = np.tile([True] * 3 + [False] * 3, games)
+    game = np.repeat(np.arange(games), 6)
+
+    def balanced(scores, member):  # 1 if every drawn game came with its own non-members
+        drawn = np.unique(scores)
+        counts = [(member[scores == g].sum(), (~member[scores == g]).sum()) for g in drawn]
+        return float(all(m == n for m, n in counts))
+
+    assert bootstrap(balanced, game.astype(float), member, game, n_boot=50, joint=True) == (1, 1)
+    assert bootstrap(balanced, game.astype(float), member, game, n_boot=50)[0] == 0
