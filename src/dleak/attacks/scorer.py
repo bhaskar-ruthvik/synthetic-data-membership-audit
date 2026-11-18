@@ -98,8 +98,11 @@ class ScoreCache:
     def __init__(self, path: str | Path | None):
         self.path = Path(path) if path else None
         self.scores: dict[str, tuple[float, int]] = {}
+        self.cut_off = False  # the file ends mid-line; the next append starts a new line
         if self.path and self.path.exists():
-            for line in self.path.read_text().splitlines():
+            text = self.path.read_text()
+            self.cut_off = bool(text) and not text.endswith("\n")
+            for line in text.splitlines():
                 if not line.endswith("}"):  # last line cut off by a disconnect
                     continue
                 row = json.loads(line)
@@ -120,5 +123,8 @@ class ScoreCache:
         if self.path:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.path, "a") as f:
+                if self.cut_off:
+                    f.write("\n")
+                    self.cut_off = False
                 for key, (logprob, tokens) in scores.items():
                     f.write(json.dumps({"key": key, "logprob": logprob, "tokens": tokens}) + "\n")

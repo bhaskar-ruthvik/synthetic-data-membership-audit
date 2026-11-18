@@ -11,8 +11,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from dleak.attacks.scorer import Scorer
 from dleak.config import Config
 from dleak.data.game import make_game
-from dleak.generation.api import generate_release
-from dleak.generation.copy_filter import copy_filter
+from dleak.generation.api import apply_filters, generate_release
 from dleak.generation.prompts import build_messages, render
 from dleak.io import Record
 
@@ -92,7 +91,7 @@ def lira_offline(target: np.ndarray, shadows: np.ndarray) -> np.ndarray:
     return (target - shadows.mean(axis=0)) / sigma
 
 
-# The attacker's shadow releases: the target's generation method (and copy filter, if used) run by
+# The attacker's shadow releases: the target's generation method (and filters, if used) run by
 # the public teacher on games drawn from the shadow pool, with the same game size and settings.
 # Reused by every target release of one condition.
 def make_shadow_releases(
@@ -104,9 +103,7 @@ def make_shadow_releases(
         game = make_game(shadow_pool, g.n, g.num_prompts, 0, seed=seed + k)
         rel = Path(out_root) / f"shadow_{k:02d}"
         rel = generate_release(game, shadow_pool, gen.method, config, rel, seed + k)
-        if gen.copy_filter:
-            rel = copy_filter(rel, shadow_pool, Path(out_root) / f"shadow_{k:02d}_filtered")
-        out.append(rel)
+        out.append(apply_filters(Path(rel), shadow_pool, config))
     return out
 
 

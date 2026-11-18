@@ -118,3 +118,34 @@ def test_finished_release_of_another_game_or_setting_is_rejected(tmp_path, monke
     hotter = Config(name="t", generation=Generation(temperature=0.5))
     with pytest.raises(ValueError, match="different game or setting"):
         api.generate_release(small_game(), pool(), "plain", hotter, tmp_path, 0)
+
+
+def test_run_key_is_unchanged_for_releases_made_before_the_filters(tmp_path, monkeypatch):
+    # Digest written by the code that generated the existing releases; a new Generation field
+    # must not change it, or every finished release would be rejected.
+    fake_teacher(monkeypatch, [])
+    records = [Record(f"r-{lab}-{i}", f"{lab} text {i}", lab) for lab in LABELS for i in range(20)]
+    game = make_game(records, n=2, num_prompts=4, num_nonmembers=4, seed=0)
+    config = Config(name="t", generation=Generation(matched_filter_tau=4.0))
+    api.generate_release(game, records, "plain", config, tmp_path, 0)
+    assert (tmp_path / "shards" / "run_key.txt").read_text().startswith("bae32bba3bd3481d")
+
+
+def test_filters_write_next_to_the_source_release(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(api, "copy_filter", lambda rel, records, out: calls.append(out) or out)
+    monkeypatch.setattr(
+        api, "matched_filter", lambda rel, records, public, s, tau, out: calls.append(out) or out
+    )
+    monkeypatch.setattr(api, "read_pool", lambda path: calls.append(path.name) or [])
+    gen = Generation(copy_filter=True, matched_filter_tau=4.0)
+    out = api.apply_filters(tmp_path / "game_00", pool(), Config(name="t", generation=gen))
+    assert calls == [tmp_path / "game_00_filtered", "dev.jsonl", out]
+    assert out == tmp_path / "game_00_filtered_matched_4"  # stand-ins come from the dev pool
+
+
+def test_append_after_a_cut_off_line_starts_a_new_line(tmp_path):
+    path = tmp_path / "scores.jsonl"
+    path.write_text('{"key": "a", "logprob": -1.0, "tokens": 1}\n{"key": "cut')
+    ScoreCache(path).put({"b": (-2.0, 3)})
+    assert ScoreCache(path)["b"] == (-2.0, 3)

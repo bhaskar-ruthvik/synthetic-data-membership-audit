@@ -16,8 +16,7 @@ from dleak.data.banking77 import build_pools, pool_path
 from dleak.data.game import make_games
 from dleak.eval.candidates import Candidates, candidates, concat, shuffled
 from dleak.eval.metrics import calibration_split, summarize
-from dleak.generation.api import generate_release, load_teacher
-from dleak.generation.copy_filter import copy_filter
+from dleak.generation.api import apply_filters, generate_release, teacher_scorer
 from dleak.io import Record, read_jsonl, read_pool, read_release, read_student_info, write_jsonl
 from dleak.runtime import resolve_device
 from dleak.students.api import STUDENT_DTYPE, student_scorer, train_student
@@ -138,9 +137,7 @@ def releases(config: Config) -> tuple[list[Record], list[Record], list[Path], li
         rel = generate_release(
             game, private, gen.method, config, out / "releases" / f"game_{k:02d}", config.seed + k
         )
-        if gen.copy_filter:
-            rel = copy_filter(rel, private, out / "releases" / f"game_{k:02d}_filtered")
-        targets.append(rel)
+        targets.append(apply_filters(rel, private, config))
     shadows = make_shadow_releases(shadow, config, out / "shadows", config.seed + SHADOW_SEED)
     _log(f"{len(targets)} target and {len(shadows)} shadow releases")
     return private, shadow, targets, shadows
@@ -179,11 +176,13 @@ def _attack_student(
 
 
 def _teacher_attack(config: Config, shadow: list[Record], cache_path: Path) -> LikelihoodAttack:
-    model, tokenizer = load_teacher(config)
-    m, a = config.models, config.attack
-    scorer = Scorer(model, tokenizer, f"{m.teacher}@{m.teacher_revision}", cache_path, a.batch_size)
     return LikelihoodAttack(
-        scorer, config.generation.instruction, shadow, config.game.n, a.top_m, config.seed
+        teacher_scorer(config, cache_path),
+        config.generation.instruction,
+        shadow,
+        config.game.n,
+        config.attack.top_m,
+        config.seed,
     )
 
 

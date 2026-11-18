@@ -7,12 +7,16 @@ from pathlib import Path
 
 import torch
 
+from dleak.attacks.scorer import Scorer
 from dleak.config import Config, config_to_dict
+from dleak.data.banking77 import pool_path
 from dleak.data.game import demonstrations
+from dleak.generation.copy_filter import copy_filter
+from dleak.generation.matched_filter import matched_filter
 from dleak.generation.prompts import build_messages, render
 from dleak.generation.shards import run_shards
 from dleak.generation.teacher import sample
-from dleak.io import Game, Manifest, PromptSpec, Record, Sample, write_release
+from dleak.io import Game, Manifest, PromptSpec, Record, Sample, read_pool, write_release
 from dleak.runtime import load_model, resolve_device, set_seed
 
 METHODS = ("plain", "paraphrase", "task_description", "dp", "numbers")
@@ -50,13 +54,16 @@ def generate_release(
             if text
         ]
 
+    # The filters run after generation, so filtered and unfiltered runs share shards. The key keeps
+    # the form it had before the matched filter existed, so releases generated then stay valid.
+    generation = dataclasses.asdict(dataclasses.replace(gen, copy_filter=False))
+    del generation["matched_filter_tau"]
     run_key = {
         "game": dataclasses.asdict(game),
         "method": method,
         "seed": seed,
         "teacher": [config.models.teacher, config.models.teacher_revision],
-        # The copy filter runs after generation, so filtered and unfiltered runs share shards.
-        "generation": dataclasses.asdict(dataclasses.replace(gen, copy_filter=False)),
+        "generation": generation,
     }
     # Checks the run key, so a finished release is reused only for the same game and settings.
     samples = run_shards(
@@ -73,6 +80,36 @@ def generate_release(
         config=config_to_dict(config),
     )
     return write_release(out_dir, samples, manifest)
+
+
+# The condition's filters, applied to one generated release in order; each writes its own release
+# next to the source. Used for target and shadow releases alike, so the attacker's shadow releases
+# go through the same filters.
+def apply_filters(release_dir: Path, records: Sequence[Record], config: Config) -> Path:
+    gen = config.generation
+    if gen.copy_filter:
+        release_dir = copy_filter(
+            release_dir, records, release_dir.with_name(f"{release_dir.name}_filtered")
+        )
+    if gen.matched_filter_tau is not None:
+        tau = gen.matched_filter_tau
+        release_dir = matched_filter(
+            release_dir,
+            records,
+            read_pool(pool_path(config, "dev")),  # the publisher's public records
+            lambda cache_path: teacher_scorer(config, cache_path),
+            tau,
+            release_dir.with_name(f"{release_dir.name}_matched_{tau:g}"),
+        )
+    return release_dir
+
+
+# The public teacher as a scorer, for the likelihood attack and the attack-matched filter.
+def teacher_scorer(config: Config, cache_path: Path) -> Scorer:
+    model, tokenizer = load_teacher(config)
+    m = config.models
+    model_id = f"{m.teacher}@{m.teacher_revision}"
+    return Scorer(model, tokenizer, model_id, cache_path, config.attack.batch_size)
 
 
 # Loaded once per process and shared by every release and by the likelihood attack's scorer.

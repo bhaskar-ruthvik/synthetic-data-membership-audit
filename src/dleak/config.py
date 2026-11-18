@@ -17,7 +17,7 @@ class Paths:
     data_dir: Path = Path("data")
     results_dir: Path = Path("results")
     # Where the target and shadow releases live; defaults to results_dir. Conditions that differ
-    # only after generation (the copy filter) point here to share one set of releases.
+    # only after generation (the copy and attack-matched filters) point here to share releases.
     releases_dir: Path | None = None
 
 
@@ -61,6 +61,8 @@ class Generation:
     )
     method: str = "plain"  # one of generation.api.METHODS
     copy_filter: bool = False  # drop samples that share an 8-word run with a private record
+    # Attack-matched filter budget (nats of leave-one-out exposure per record); None turns it off.
+    matched_filter_tau: float | None = None
     samples_per_prompt: int = 4
     temperature: float = 1.0
     top_p: float = 0.95
