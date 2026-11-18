@@ -47,7 +47,6 @@ def matched_filter(
     scorer = scorer_for(Path(release_dir) / "matched_scores.jsonl")
     contrib = contributions(release, records, public, scorer)
     kept = withhold(contrib, tau)
-    everything = range(len(contrib))
     source = release.manifest
     manifest = dataclasses.replace(
         source,
@@ -59,13 +58,7 @@ def matched_filter(
                 "source_run": source.run_id,
                 "tau": tau,
                 "removed": len(release.samples) - len(kept),
-                # Record exposures before and after filtering, and before with negative
-                # contributions kept: the scale tau is read against and how much is noise.
-                "exposure": {
-                    "before": _quantiles(exposures(contrib, everything)),
-                    "after": _quantiles(exposures(contrib, kept)),
-                    "before_signed": _quantiles(exposures(contrib, everything, clip=False)),
-                },
+                "exposure": exposure_summary(contrib, kept),
             },
         },
         git_commit="unknown",
@@ -141,10 +134,25 @@ def exposures(
     return dict(out)
 
 
-def _quantiles(values: dict[str, float]) -> dict[str, float]:
+# Record exposures before and after filtering, and before with negative contributions kept: the
+# scale tau is read against and how much of it is noise. Records with every sample withheld count
+# as 0 after filtering, so both summaries cover the same records.
+def exposure_summary(contrib: Sequence[dict[str, float]], kept: Sequence[int]) -> dict:
+    everything = range(len(contrib))
+    before = exposures(contrib, everything)
+    after = {**dict.fromkeys(before, 0.0), **exposures(contrib, kept)}
+    return {
+        "before": _quantiles(before),
+        "after": _quantiles(after),
+        "before_signed": _quantiles(exposures(contrib, everything, clip=False)),
+    }
+
+
+def _quantiles(values: dict[str, float]) -> dict[str, float | int]:
     v = np.array(list(values.values()) or [0.0])
     q = np.quantile(v, [0.5, 0.9, 0.99, 1.0])
-    return {k: round(float(x), 3) for k, x in zip(("median", "p90", "p99", "max"), q, strict=True)}
+    out = {k: round(float(x), 3) for k, x in zip(("median", "p90", "p99", "max"), q, strict=True)}
+    return {"records": len(values), **out}
 
 
 # The public record that stands in for a demonstration: a fixed draw of the same intent, or of the

@@ -5,7 +5,13 @@ import pytest
 
 from dleak.data.game import make_game
 from dleak.generation.fake import fake_release
-from dleak.generation.matched_filter import _stand_ins, contributions, matched_filter, withhold
+from dleak.generation.matched_filter import (
+    _stand_ins,
+    contributions,
+    exposure_summary,
+    matched_filter,
+    withhold,
+)
 from dleak.io import Record, read_release
 from dleak.text import words
 
@@ -76,6 +82,8 @@ def test_copies_of_members_are_withheld_and_other_samples_kept(tmp_path):
     assert copies and not [s for s in filtered.samples if s.text in members]
     others = len(rel.samples) - len(copies)
     assert len(filtered.samples) >= 0.8 * others
+    exposure = filtered.manifest.config["matched_filter"]["exposure"]
+    assert exposure["after"]["max"] <= 5.0 < exposure["before"]["max"]
     assert filtered.manifest.config["matched_filter"]["removed"] == len(rel.samples) - len(
         filtered.samples
     )
@@ -100,3 +108,25 @@ def test_finished_filtered_release_is_reused_only_for_its_tau(tmp_path):
     assert scorer.calls == 0  # nothing rescored
     with pytest.raises(ValueError, match="another filtered release"):
         matched_filter(tmp_path / "rel", PRIVATE, DEV, lambda _: scorer, 2.0, out)
+
+
+def test_withheld_records_count_as_unexposed_after_filtering(tmp_path):
+    rel = read_release(release(tmp_path, copy_rate=1.0))  # every sample copies a member
+    out = matched_filter(
+        tmp_path / "rel", PRIVATE, DEV, lambda _: OverlapScorer(), 0.0, tmp_path / "f"
+    )
+    assert not read_release(out).samples and rel.samples
+    exposure = read_release(out).manifest.config["matched_filter"]["exposure"]
+    assert exposure["after"]["records"] == exposure["before"]["records"] == 40
+    assert exposure["after"]["max"] == 0
+
+
+def test_exposure_summary_counts_fully_withheld_records_as_zero():
+    # Records a and b lose all their samples, c keeps one: the median after filtering is 0, not
+    # the exposure of c alone.
+    contrib = [{"a": 3.0}, {"b": 2.0}, {"c": 1.0}, {"c": 4.0, "a": -1.0}]
+    summary = exposure_summary(contrib, kept=[2])
+    assert summary["before"] == {"records": 3, "median": 3.0, "p90": 4.6, "p99": 4.96, "max": 5.0}
+    assert summary["after"]["records"] == 3 and summary["after"]["median"] == 0.0
+    assert summary["after"]["max"] == 1.0
+    assert summary["before_signed"]["median"] == 2.0  # a: 3 - 1
