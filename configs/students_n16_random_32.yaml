@@ -1,0 +1,24 @@
+# The students_n16 releases (50 games) and shadow releases with each prompt keeping as many
+# samples, at random, as under the attack-matched filter at tau = 32 nats (its control).
+name: students_n16_random_32
+seed: 0
+paths:
+  data_dir: ${DLEAK_ROOT}/data
+  results_dir: ${DLEAK_ROOT}/results/students_n16_random_32
+  releases_dir: ${DLEAK_ROOT}/results/students_n16
+models:
+  teacher: Qwen/Qwen3-8B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 16
+  num_prompts: 24
+  num_nonmembers: 40
+  num_games: 50
+generation:
+  method: plain
+  matched_filter_tau: 32.0
+  matched_filter_control: true
+  samples_per_prompt: 16
+attack:
+  num_shadows: 32
+  batch_size: 32
