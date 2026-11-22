@@ -68,6 +68,8 @@ class Generation:
     copy_filter: bool = False  # drop samples that share an 8-word run with a private record
     # Attack-matched filter budget (nats of leave-one-out exposure per record); None turns it off.
     matched_filter_tau: float | None = None
+    # Its control: each prompt keeps as many samples as under the filter, chosen at random.
+    matched_filter_control: bool = False
     samples_per_prompt: int = 4
     temperature: float = 1.0
     top_p: float = 0.95

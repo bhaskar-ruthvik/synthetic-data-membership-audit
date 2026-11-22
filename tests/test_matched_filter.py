@@ -1,4 +1,6 @@
+import json
 import random
+from collections import Counter
 
 import numpy as np
 import pytest
@@ -108,6 +110,11 @@ def test_finished_filtered_release_is_reused_only_for_its_tau(tmp_path):
     assert scorer.calls == 0  # nothing rescored
     with pytest.raises(ValueError, match="another filtered release"):
         matched_filter(tmp_path / "rel", PRIVATE, DEV, lambda _: scorer, 2.0, out)
+    # Releases filtered before the random-drop control existed have no "control" field.
+    manifest = json.loads((out / "manifest.json").read_text())
+    del manifest["config"]["matched_filter"]["control"]
+    (out / "manifest.json").write_text(json.dumps(manifest))
+    assert matched_filter(tmp_path / "rel", PRIVATE, DEV, lambda _: scorer, 5.0, out) == out
 
 
 def test_withheld_records_count_as_unexposed_after_filtering(tmp_path):
@@ -130,3 +137,35 @@ def test_exposure_summary_counts_fully_withheld_records_as_zero():
     assert summary["after"]["records"] == 3 and summary["after"]["median"] == 0.0
     assert summary["after"]["max"] == 1.0
     assert summary["before_signed"]["median"] == 2.0  # a: 3 - 1
+
+
+def test_random_drop_keeps_as_many_samples_per_prompt_but_not_the_exposing_ones(tmp_path):
+    rel = read_release(release(tmp_path))
+    run = lambda control, out: read_release(  # noqa: E731
+        matched_filter(
+            tmp_path / "rel", PRIVATE, DEV, lambda _: OverlapScorer(), 5.0, out, control=control
+        )
+    )
+    matched, drop = run(False, tmp_path / "m"), run(True, tmp_path / "r")
+    assert len(drop.samples) == len(matched.samples) < len(rel.samples)
+    per_prompt = lambda r: Counter(s.prompt_id for s in r.samples)  # noqa: E731
+    assert per_prompt(drop) == per_prompt(matched)
+    again = read_release(
+        matched_filter(
+            tmp_path / "rel",
+            PRIVATE,
+            DEV,
+            lambda _: OverlapScorer(),
+            5.0,
+            tmp_path / "r2",
+            control=True,
+        )
+    )
+    assert again.samples == drop.samples  # a fixed draw per release
+    members = {r.text for r in PRIVATE if r.id in rel.manifest.game.member_ids()}
+    assert [s for s in drop.samples if s.text in members]  # copies of members survive at random
+    exposure = drop.manifest.config["matched_filter"]["exposure"]
+    assert exposure["after"]["max"] > 5.0
+    assert drop.manifest.method.endswith("+random_drop")
+    with pytest.raises(ValueError, match="another filtered release"):
+        run(False, tmp_path / "r")

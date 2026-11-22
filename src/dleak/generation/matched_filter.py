@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -25,6 +25,10 @@ from dleak.io import Record, Release, read_release, write_release
 # its own group. No formal guarantee: an empirical reduction, tested against filter-aware shadow
 # releases. Teacher scores are cached in the source release, so other values of tau reuse them;
 # a finished filtered release is returned as it is.
+#
+# With control=True each prompt keeps as many samples as under the filter, chosen at random
+# (random drop), so shrinking the exposed prompts is not mistaken for removing the samples that
+# leak.
 def matched_filter(
     release_dir: str | Path,
     records: Sequence[Record],
@@ -32,14 +36,17 @@ def matched_filter(
     scorer_for: Callable[[Path], Scorer],
     tau: float,
     out_dir: str | Path,
+    control: bool = False,
 ) -> Path:
     release = read_release(release_dir)
     if (Path(out_dir) / "manifest.json").exists():  # finished; rewriting it races other jobs
         done = read_release(out_dir).manifest
-        same = (done.game, done.seed, done.config["matched_filter"]["tau"]) == (
+        filt = done.config["matched_filter"]
+        same = (done.game, done.seed, filt["tau"], filt.get("control", False)) == (
             release.manifest.game,
             release.manifest.seed,
             tau,
+            control,
         )
         if not same:
             raise ValueError(f"{out_dir} holds another filtered release")
@@ -47,16 +54,19 @@ def matched_filter(
     scorer = scorer_for(Path(release_dir) / "matched_scores.jsonl")
     contrib = contributions(release, records, public, scorer)
     kept = withhold(contrib, tau)
+    if control:
+        kept = _random_drop(release, kept)
     source = release.manifest
     manifest = dataclasses.replace(
         source,
         run_id=Path(out_dir).name,
-        method=f"{source.method}+matched_filter",
+        method=f"{source.method}+{'random_drop' if control else 'matched_filter'}",
         config={
             **source.config,
             "matched_filter": {
                 "source_run": source.run_id,
                 "tau": tau,
+                "control": control,
                 "removed": len(release.samples) - len(kept),
                 "exposure": exposure_summary(contrib, kept),
             },
@@ -153,6 +163,17 @@ def _quantiles(values: dict[str, float]) -> dict[str, float | int]:
     q = np.quantile(v, [0.5, 0.9, 0.99, 1.0])
     out = {k: round(float(x), 3) for k, x in zip(("median", "p90", "p99", "max"), q, strict=True)}
     return {"records": len(values), **out}
+
+
+# A record's exposure comes only from its own prompt's samples, so the control matches the kept
+# count per prompt, not per release.
+def _random_drop(release: Release, kept: Sequence[int]) -> list[int]:
+    rng = random.Random(f"{release.manifest.seed}/random_drop")
+    by_prompt: dict[str, list[int]] = defaultdict(list)
+    for i, s in enumerate(release.samples):
+        by_prompt[s.prompt_id].append(i)
+    count = Counter(release.samples[i].prompt_id for i in kept)
+    return sorted(i for p in sorted(by_prompt) for i in rng.sample(by_prompt[p], count[p]))
 
 
 # The public record that stands in for a demonstration: a fixed draw of the same intent, or of the

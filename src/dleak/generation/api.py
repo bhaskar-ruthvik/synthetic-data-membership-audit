@@ -57,7 +57,7 @@ def generate_release(
     # The filters run after generation, so filtered and unfiltered runs share shards. The key keeps
     # the form it had before the matched filter existed, so releases generated then stay valid.
     generation = dataclasses.asdict(dataclasses.replace(gen, copy_filter=False))
-    del generation["matched_filter_tau"]
+    del generation["matched_filter_tau"], generation["matched_filter_control"]
     run_key = {
         "game": dataclasses.asdict(game),
         "method": method,
@@ -96,13 +96,15 @@ def apply_filters(release_dir: Path, records: Sequence[Record], config: Config) 
         )
     if gen.matched_filter_tau is not None:
         tau = gen.matched_filter_tau
+        kind = "random" if gen.matched_filter_control else "matched"
         release_dir = matched_filter(
             release_dir,
             records,
             read_pool(pool_path(config, "dev")),  # the publisher's public records
             lambda cache_path: teacher_scorer(config, cache_path),
             tau,
-            release_dir.with_name(f"{release_dir.name}_matched_{tau:g}"),
+            release_dir.with_name(f"{release_dir.name}_{kind}_{tau:g}"),
+            control=gen.matched_filter_control,
         )
     return release_dir
 

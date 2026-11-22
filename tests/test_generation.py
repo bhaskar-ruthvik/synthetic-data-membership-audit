@@ -126,8 +126,8 @@ def test_run_key_is_unchanged_for_releases_made_before_the_filters(tmp_path, mon
     fake_teacher(monkeypatch, [])
     records = [Record(f"r-{lab}-{i}", f"{lab} text {i}", lab) for lab in LABELS for i in range(20)]
     game = make_game(records, n=2, num_prompts=4, num_nonmembers=4, seed=0)
-    config = Config(name="t", generation=Generation(matched_filter_tau=4.0))
-    api.generate_release(game, records, "plain", config, tmp_path, 0)
+    gen = Generation(matched_filter_tau=4.0, matched_filter_control=True)
+    api.generate_release(game, records, "plain", Config(name="t", generation=gen), tmp_path, 0)
     assert (tmp_path / "shards" / "run_key.txt").read_text().startswith("bae32bba3bd3481d")
 
 
@@ -135,13 +135,18 @@ def test_filters_write_next_to_the_source_release(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(api, "copy_filter", lambda rel, records, out: calls.append(out) or out)
     monkeypatch.setattr(
-        api, "matched_filter", lambda rel, records, public, s, tau, out: calls.append(out) or out
+        api,
+        "matched_filter",
+        lambda rel, records, public, s, tau, out, control: calls.append((out, control)) or out,
     )
     monkeypatch.setattr(api, "read_pool", lambda path: calls.append(path.name) or [])
     gen = Generation(copy_filter=True, matched_filter_tau=4.0)
     out = api.apply_filters(tmp_path / "game_00", pool(), Config(name="t", generation=gen))
-    assert calls == [tmp_path / "game_00_filtered", "dev.jsonl", out]
+    assert calls == [tmp_path / "game_00_filtered", "dev.jsonl", (out, False)]
     assert out == tmp_path / "game_00_filtered_matched_4"  # stand-ins come from the dev pool
+    gen = Generation(matched_filter_tau=4.0, matched_filter_control=True)
+    out = api.apply_filters(tmp_path / "game_00", pool(), Config(name="t", generation=gen))
+    assert out == tmp_path / "game_00_random_4" and calls[-1] == (out, True)
 
 
 def test_append_after_a_cut_off_line_starts_a_new_line(tmp_path):
