@@ -1,14 +1,20 @@
+import json
+import re
 from collections import Counter
 
 import numpy as np
+import pytest
 
 from dleak.data.game import make_game
 from dleak.eval.candidates import candidates, concat, shuffled
+from dleak.eval.compare import compare
 from dleak.eval.metrics import (
     auroc,
     bootstrap,
     calibrated_rates,
+    calibrated_tpr,
     calibration_split,
+    paired_bootstrap,
     summarize,
     tpr_at_fpr,
 )
@@ -129,3 +135,83 @@ def test_threshold_ignores_the_test_half():
     moved = np.where(cal, scores, scores + 100.0)  # only test scores change
     a, b = calibrated_rates(scores, member, cal, 0.01), calibrated_rates(moved, member, cal, 0.01)
     assert a[1] < 0.05 and b == (1.0, 1.0)  # the same threshold now flags every test candidate
+
+
+def test_paired_difference_cancels_what_both_conditions_share():
+    # Candidates differ a lot (shared noise), the two conditions differ a little: their own
+    # intervals overlap, but the paired interval of the difference excludes 0.
+    rng = np.random.default_rng(0)
+    member = np.array([True] * 400 + [False] * 1200)
+    group = np.array([f"g/p{i // 4}" for i in range(400)] + [f"g/n{i}" for i in range(1200)])
+    shared = 3 * rng.normal(size=1600)
+    a, b = shared + 1.0 * member, shared + 0.7 * member
+    d, lo, hi = paired_bootstrap(auroc, a, b, member, group, n_boot=200)
+    assert d == auroc(a, member) - auroc(b, member) and 0 < lo < d < hi
+    assert (
+        bootstrap(auroc, b, member, group, n_boot=200)[1]
+        > bootstrap(auroc, a, member, group, n_boot=200)[0]
+    )
+    assert paired_bootstrap(auroc, a, a, member, group, n_boot=50) == (0, 0, 0)
+
+
+GAME = {"n": 4, "num_prompts": 40, "num_nonmembers": 400, "num_games": 2}
+
+
+def write_results(d, group, member, scores, seed=3, students=False, kind=None):
+    d.mkdir(parents=True)
+    metrics = {"config": {"seed": seed, "game": GAME}, **({"students": []} if students else {})}
+    (d / "metrics.json").write_text(json.dumps(metrics))
+    kinds = {} if kind is None else {"kind": kind}  # None: written before canaries existed
+    np.savez(d / "scores.npz", member=member, group=group, likelihood_lira=scores, **kinds)
+
+
+def test_compare_matches_a_filtered_release_to_its_game_and_agrees_with_its_metrics(tmp_path):
+    rng = np.random.default_rng(0)
+    units = [f"p{i // 4}" for i in range(160)] + [f"n{i}" for i in range(400)]
+    member = np.array(([True] * 160 + [False] * 400) * 2 + [True, False])
+    plain = np.array([f"game_{k:02d}/{u}" for k in range(2) for u in units] + ["canary/c"] * 2)
+    filtered = np.array([re.sub(r"^game_(\d+)", r"game_\1_matched_32", g) for g in plain])
+    kind = np.array(["real"] * 1120 + ["copied"] * 2)
+    a, b = rng.normal(size=1122) + member, rng.normal(size=1122) + 0.5 * member
+    a[-2:], b[-2:] = 100.0, -100.0  # canaries, left out of every number
+    write_results(tmp_path / "filtered", filtered, member, a, kind=kind)
+    write_results(tmp_path / "plain", plain, member, b, kind=kind)
+    r = compare(tmp_path / "filtered", tmp_path / "plain", n_boot=50)["likelihood_lira"]
+    # Point differences are those of each condition's own metrics.json (own groups, own split
+    # with the config seed); the intervals are the paired ones on those units.
+    real = kind == "real"
+    m = member[real]
+    own = [
+        summarize(s[real], m, g[real], calibration_split(g[real], m, 3), n_boot=10)
+        for s, g in ((a, filtered), (b, plain))
+    ]
+    assert r["auroc"][0] == pytest.approx(own[0]["auroc"] - own[1]["auroc"])
+    assert r["tpr_at_1pct_test"][0] == pytest.approx(
+        own[0]["tpr_at_1pct_test"] - own[1]["tpr_at_1pct_test"]
+    )
+    cal = calibration_split(plain[real], m, 3)
+    paired = paired_bootstrap(calibrated_tpr, a[real], b[real], m, plain[real], 50, cal=cal)
+    assert r["tpr_at_1pct_test"] == pytest.approx(paired)
+    # Refused: other members, other non-members, another seed, or the other stage.
+    write_results(tmp_path / "flipped", plain, ~member, b, kind=kind)
+    others = np.where(np.char.find(plain, "/n") > 0, np.char.add(plain, "x"), plain)
+    write_results(tmp_path / "others", others, member, b, kind=kind)
+    write_results(tmp_path / "seed", plain, member, b, seed=4, kind=kind)
+    write_results(tmp_path / "students", plain, member, b, students=True, kind=kind)
+    for other in ("flipped", "others", "seed", "students"):
+        with pytest.raises(ValueError):
+            compare(tmp_path / "filtered", tmp_path / other)
+
+
+def test_compare_resamples_whole_games_for_students(tmp_path):
+    # The student stage scores a game's members and non-members with that game's own student, so
+    # the paired interval must come from whole-game draws, as in its metrics.json.
+    rng = np.random.default_rng(0)
+    member = np.tile([True] * 8 + [False] * 8, 40)
+    group = np.array([f"game_{k:02d}/{u}" for k in range(40) for u in range(16)])
+    a, b = rng.normal(size=640) + member, rng.normal(size=640)
+    write_results(tmp_path / "a", group, member, a, students=True)
+    write_results(tmp_path / "b", group, member, b, students=True)
+    games = np.array([g.split("/")[0] for g in group])
+    r = compare(tmp_path / "a", tmp_path / "b", n_boot=50)["likelihood_lira"]
+    assert r["auroc"] == pytest.approx(paired_bootstrap(auroc, a, b, member, games, 50, joint=True))

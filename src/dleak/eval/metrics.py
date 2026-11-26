@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import partial
 
 import numpy as np
@@ -49,6 +49,11 @@ def calibrated_rates(
     return float(flagged[~cal & member].mean()), float(flagged[~cal & ~member].mean())
 
 
+# The calibrated TPR at 1% FPR that the reading rule uses.
+def calibrated_tpr(scores: np.ndarray, member: np.ndarray, cal: np.ndarray) -> float:
+    return calibrated_rates(scores, member, cal, 0.01)[0]
+
+
 # 95% percentile interval. By default members are resampled by group (the prompt that exposed
 # them) and non-members individually, each side separately, so both class sizes stay fixed. With
 # joint=True whole groups holding both sides are resampled together: used when every candidate
@@ -64,6 +69,43 @@ def bootstrap(
     joint: bool = False,
     cal: np.ndarray | None = None,
 ) -> tuple[float, float]:
+    values = []
+    for idx in _resamples(member, group, n_boot, seed, joint):
+        extra = () if cal is None else (cal[idx],)
+        values.append(metric(scores[idx], member[idx], *extra))
+    lo, hi = np.percentile(values, [2.5, 97.5])
+    return float(lo), float(hi)
+
+
+# Difference metric(a) - metric(b) between two conditions scored on the same candidates (a
+# defense and its random control, or a defense and the plain release), with its 95% interval.
+# Each resample is applied to both conditions, so the variation they share (which candidates were
+# drawn) cancels, and the interval is narrower than comparing the two conditions' own intervals.
+# Resampling as in bootstrap. Returns (difference, lo, hi).
+def paired_bootstrap(
+    metric: Callable[[np.ndarray, np.ndarray], float],
+    a: np.ndarray,
+    b: np.ndarray,
+    member: np.ndarray,
+    group: np.ndarray,
+    n_boot: int = 1000,
+    seed: int = 0,
+    joint: bool = False,
+    cal: np.ndarray | None = None,
+) -> tuple[float, float, float]:
+    def diff(idx: np.ndarray) -> float:
+        extra = () if cal is None else (cal[idx],)
+        return metric(a[idx], member[idx], *extra) - metric(b[idx], member[idx], *extra)
+
+    values = [diff(idx) for idx in _resamples(member, group, n_boot, seed, joint)]
+    lo, hi = np.percentile(values, [2.5, 97.5])
+    return diff(np.arange(len(a))), float(lo), float(hi)
+
+
+# The candidate indices of each bootstrap resample (see bootstrap).
+def _resamples(
+    member: np.ndarray, group: np.ndarray, n_boot: int, seed: int, joint: bool
+) -> Iterator[np.ndarray]:
     rng = np.random.default_rng(seed)
     sides = []
     for side in [np.ones_like(member)] if joint else [member, ~member]:
@@ -71,15 +113,10 @@ def bootstrap(
         for i in np.flatnonzero(side):
             index[group[i]].append(i)
         sides.append((sorted(index), index))
-    values = []
     for _ in range(n_boot):
-        idx = np.concatenate(
+        yield np.concatenate(
             [index[g] for groups, index in sides for g in rng.choice(groups, len(groups))]
         )
-        extra = () if cal is None else (cal[idx],)
-        values.append(metric(scores[idx], member[idx], *extra))
-    lo, hi = np.percentile(values, [2.5, 97.5])
-    return float(lo), float(hi)
 
 
 # Used for every attack result: the numbers that go in the tables. The tpr_at_1pct entries pick
@@ -96,9 +133,6 @@ def summarize(
 ) -> dict[str, object]:
     tpr1 = partial(tpr_at_fpr, fpr=0.01)
 
-    def test_tpr(s, m, c):
-        return calibrated_rates(s, m, c, 0.01)[0]
-
     def test_fpr(s, m, c):
         return calibrated_rates(s, m, c, 0.01)[1]
 
@@ -112,7 +146,9 @@ def summarize(
         "tpr_at_1pct_ci": bootstrap(tpr1, scores, member, group, n_boot, seed, joint),
         "calibration_nonmembers": int((cal & ~member).sum()),  # below 99, nothing is flagged
         "tpr_at_1pct_test": tpr_test,
-        "tpr_at_1pct_test_ci": bootstrap(test_tpr, scores, member, group, n_boot, seed, joint, cal),
+        "tpr_at_1pct_test_ci": bootstrap(
+            calibrated_tpr, scores, member, group, n_boot, seed, joint, cal
+        ),
         "fpr_test": fpr_test,
         "fpr_test_ci": bootstrap(test_fpr, scores, member, group, n_boot, seed, joint, cal),
     }
