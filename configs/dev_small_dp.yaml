@@ -1,5 +1,6 @@
-# dev_small with DP generation: one pool of 64 records per label, a few short samples per pool.
-# Checks the DP loop and accounting end to end; the epsilon here means nothing.
+# dev_small with DP generation at the full configs' vote (M = 40 one-shot prompts per token) and
+# sigma = 4, on one 64-record pool per label. For checking that the text is readable at this
+# M / sigma before a full run; epsilon here means nothing.
 # Run with: python -m dleak.generation.methods configs/dev_small_dp.yaml
 name: dev_small_dp
 seed: 0
@@ -18,9 +19,9 @@ game:
 generation:
   method: dp
 dp:
-  subsets: 4
+  subsets: 40
   shots: 1
-  sigma: 1.0
+  sigma: 4.0
   delta: 1.0e-4
   samples_per_prompt: 4
   samples_per_shard: 4

@@ -11,11 +11,12 @@ from dleak.data.game import make_game
 from dleak.generation import api, dp, methods
 from dleak.generation.numbers import is_number_sequence, join_sample, split_sample
 from dleak.generation.paraphrase import copies, paraphrase_records
-from dleak.generation.settings import DP, Methods, Numbers, Paraphrase
+from dleak.generation.settings import DP, Methods, Numbers, Paraphrase, TaskDescription
 from dleak.generation.task_description import load_descriptions
 from dleak.io import Record, read_release
 
 REPO = Path(__file__).resolve().parents[1]
+DESCRIPTIONS = str(REPO / "configs" / "label_descriptions.yaml")
 LABELS = ("cash_atm", "transfers")  # real labels, so the task descriptions cover them
 
 
@@ -123,9 +124,13 @@ def test_paraphrase_release_shows_paraphrases_and_keeps_original_members(tmp_pat
     saved = [json.loads(x) for f in (tmp_path / "rel" / "paraphrases").glob("*.jsonl")
              for x in f.read_text().splitlines()]  # fmt: skip
     assert {row["id"] for row in saved} == game.member_ids()
-    assert rel.manifest.config["paraphrase"]["left_out"] == []
-    released = {s.text for s in rel.samples}
-    assert not released & {row["paraphrase"] for row in saved}  # not part of the release
+    assert rel.manifest.config["paraphrase"]["left_out_count"] == 0
+    # The release is the teacher's replies to the paraphrased prompts and nothing else: one per
+    # prompt and sample, none of them a saved paraphrase.
+    per_prompt = Config(name="t").generation.samples_per_prompt
+    assert len(rel.samples) == len(game.prompts) * per_prompt
+    assert all(s.text.startswith("reply ") for s in rel.samples)
+    assert len({row["paraphrase"] for row in saved}) > 1
 
 
 def test_paraphrase_and_plain_releases_never_share_shards(tmp_path, monkeypatch):
@@ -138,22 +143,31 @@ def test_paraphrase_and_plain_releases_never_share_shards(tmp_path, monkeypatch)
 # Task description only
 
 
-def test_descriptions_cover_exactly_the_topic_labels():
-    assert set(load_descriptions()) == set(GROUPS)
-    assert all(len(d.split()) > 10 for d in load_descriptions().values())
+def test_descriptions_cover_every_label_and_intent_name():
+    descriptions = load_descriptions(DESCRIPTIONS)
+    assert set(descriptions) == set(GROUPS)
+    # Each intent's name (up to word endings) shows up in its label's description.
+    for label, intents in GROUPS.items():
+        text = descriptions[label].lower()
+        for intent in intents:
+            stems = [w[:5] for w in intent.lower().strip("?").split("_") if len(w) > 3]
+            assert any(stem in text for stem in stems), intent
 
 
 def test_task_description_prompts_hold_no_member_text(tmp_path, monkeypatch):
     prefixes = []
     fake_teacher(monkeypatch, prefixes)
     game = small_game()
-    out = methods.generate_release(game, pool(), "task_description", Config(name="t"), tmp_path, 0)
+    settings = Methods(task_description=TaskDescription(descriptions=DESCRIPTIONS))
+    config = Config(name="t")
+    out = methods.generate_release(game, pool(), "task_description", config, tmp_path, 0, settings)
     rel = read_release(out)
     assert rel.manifest.game == game  # attacks are scored on the same members and non-members
     texts = {r.text for r in pool()}
     assert prefixes and not any(t in p for p in prefixes for t in texts)
     assert all("Description:" in p for p in prefixes)
-    assert rel.manifest.config["task_description"]["descriptions"] == load_descriptions()
+    expected = load_descriptions(DESCRIPTIONS)
+    assert rel.manifest.config["task_description"]["descriptions"] == expected
 
 
 # Number sequences
@@ -304,6 +318,18 @@ def test_noisy_vote_never_leaves_the_candidates():
     assert len(set(tokens)) > 4  # heavy noise spreads the choice over the candidates
 
 
+def test_noise_standard_deviation_is_sigma_times_sqrt_2():
+    # One voter puts all its mass on token 0, so token 0 leads token 1 by a vote of 1. Noise of
+    # standard deviation sigma * sqrt(2) on each makes their difference N(0, 4 sigma^2), so token
+    # 1 wins with probability Phi(-1 / (2 sigma)): 0.309 at sigma = 1 (0.240 without the sqrt 2).
+    rows = 40_000
+    public = torch.tensor([[0.6, 0.4]]).expand(rows, 2)
+    private = torch.tensor([[[1.0, 0.0]]]).expand(rows, 1, 2)
+    g = torch.Generator().manual_seed(0)
+    tokens = torch.tensor(dp.noisy_argmax(private, public, 2, 1.0, [], g))
+    assert (tokens == 1).float().mean().item() == pytest.approx(0.3085, abs=0.012)
+
+
 @pytest.mark.parametrize(
     ("steps", "rate", "sigma", "delta", "reference"),
     [  # upper bounds from Microsoft's prv-accountant 0.2.0 (eps_error 0.1, delta_error delta/1000)
@@ -343,21 +369,22 @@ def test_dp_draws_only_from_the_member_pool(tmp_path, drawn):
     assert not {i for _, ids in drawn for i in ids} & set(game.nonmember_ids)
 
 
-def test_manifest_epsilon_matches_the_accountant(tmp_path, drawn):
+def test_manifest_epsilon_is_the_planned_accountant_value(tmp_path, drawn):
     settings = dp_methods().dp
     rel = read_release(dp_release(tmp_path))
     acc = rel.manifest.config["dp_accounting"]
     rate = settings.subsets * settings.shots / dp_game().n
-    assert acc["sampling_rate"] == rate
+    planned = settings.samples_per_prompt * settings.max_new_tokens
+    assert (acc["sampling_rate"], acc["planned_steps_per_pool"]) == (rate, planned)
+    # Epsilon is fixed by the plan, not by where the samples happened to stop.
+    assert acc["epsilon"] == dp.dp_epsilon(planned, rate, settings.sigma, settings.delta)
     logged = [json.loads(f.read_text()) for f in (tmp_path / "dp_steps").glob("*.json")]
     steps = {p.prompt_id: 0 for p in dp_game().prompts}
     for log in logged:
         steps[log["prompt_id"]] += log["steps"]
-    assert acc["steps"] == steps
     # Every sample stops after 4 tokens plus its stop token: 4 samples x 5 steps per pool.
-    assert set(steps.values()) == {20}
-    assert acc["epsilon"] == dp.dp_epsilon(20, rate, settings.sigma, settings.delta)
-    assert acc["epsilon"] <= acc["epsilon_planned_bound"]
+    assert acc["steps_used"] == steps and set(steps.values()) == {20}
+    assert acc["epsilon"] > dp.dp_epsilon(20, rate, settings.sigma, settings.delta)
 
 
 def test_resumed_dp_release_matches_and_keeps_its_privacy_cost(tmp_path, drawn):
@@ -420,6 +447,14 @@ def test_install_points_the_runner_at_every_method(monkeypatch):
         assert release.keywords == {"methods": settings}
 
 
+def test_install_refuses_a_runner_that_no_longer_calls_generate_release(monkeypatch):
+    import dleak.run
+
+    monkeypatch.setattr(dleak.run, "generate_release", lambda *args: None)
+    with pytest.raises(ValueError, match="no longer calls"):
+        methods.install(Methods())
+
+
 def test_runner_builds_target_and_shadow_releases_for_dp(tmp_path, monkeypatch, drawn):
     import dleak.attacks.likelihood
     import dleak.run
@@ -447,3 +482,36 @@ def test_runner_builds_target_and_shadow_releases_for_dp(tmp_path, monkeypatch, 
         assert rel.manifest.method == "dp" and rel.manifest.config["dp_accounting"]["epsilon"] > 0
     shadow_ids = {i for s in shadows for i in read_release(s).manifest.game.member_ids()}
     assert all(i.startswith("s-") for i in shadow_ids)  # shadow pools come from the shadow pool
+
+
+@pytest.mark.parametrize("method", ["paraphrase", "task_description"])
+def test_runner_builds_target_and_shadow_releases(method, tmp_path, monkeypatch):
+    import dleak.attacks.likelihood
+    import dleak.run
+    from dleak.config import Attack, GameConfig, Paths
+    from dleak.data.banking77 import pool_path
+    from dleak.io import write_pool
+
+    monkeypatch.setattr(dleak.run, "generate_release", dleak.run.generate_release)
+    monkeypatch.setattr(
+        dleak.attacks.likelihood, "generate_release", dleak.attacks.likelihood.generate_release
+    )
+    prefixes = []
+    fake_teacher(monkeypatch, prefixes)
+    config = Config(
+        name="t",
+        paths=Paths(data_dir=tmp_path / "data", results_dir=tmp_path / "results"),
+        game=GameConfig(n=3, num_prompts=4, num_nonmembers=4),
+        generation=Generation(method=method),
+        attack=Attack(num_shadows=2),
+    )
+    for name, prefix in (("private", "r"), ("shadow", "s"), ("dev", "d")):
+        write_pool(pool_path(config, name), pool(prefix))
+    methods.install(Methods(task_description=TaskDescription(descriptions=DESCRIPTIONS)))
+    _, _, targets, shadows = dleak.run.releases(config)
+    assert len(targets) == 1 and len(shadows) == 2
+    for rel in map(read_release, targets + shadows):  # shadows go through the method too
+        assert rel.manifest.method == method and rel.samples
+    texts = {r.text for prefix in "rs" for r in pool(prefix)}
+    shown = [p for p in topic_prompts(prefixes)]
+    assert shown and not any(t in p for p in shown for t in texts)  # no record shown verbatim

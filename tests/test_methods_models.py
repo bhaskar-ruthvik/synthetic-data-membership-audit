@@ -93,7 +93,7 @@ def test_dp_throughput_on_this_machine():
     # settings (M = 10 one-shot prompts, 4 samples in parallel).
     model, tokenizer = load_teacher(config(device="cuda" if torch.cuda.is_available() else "cpu"))
     dp = DP(max_new_tokens=8)
-    pool = RECORDS * 2  # at least M * N records
+    pool = RECORDS * 5  # at least M * N records
     start = time.perf_counter()
     _, steps = dp_sample(model, tokenizer, Generation().instruction, pool, "cards", dp, 4, 0)
     print(f"{steps / (time.perf_counter() - start):.2f} DP tokens per second")

@@ -16,7 +16,7 @@ import yaml
 from dleak.config import Config, config_to_dict, load_config
 from dleak.data.game import demonstrations
 from dleak.generation import api
-from dleak.generation.api import load_teacher
+from dleak.generation.api import METHODS, load_teacher
 from dleak.generation.dp import check_settings, dp_epsilon, dp_sample, write_steps
 from dleak.generation.numbers import (
     is_number_sequence,
@@ -42,8 +42,6 @@ from dleak.io import (
     write_release,
 )
 from dleak.runtime import load_model, resolve_device, set_seed
-
-METHODS = ("plain", "paraphrase", "task_description", "dp", "numbers")
 
 
 # A config file with the method sections (paraphrase, numbers, dp) as well as the usual ones.
@@ -87,10 +85,12 @@ def generate_release(
     gen, nums = config.generation, methods.numbers
     demos = demonstrations(game, records)
     starts = {p.prompt_id: start_numbers(nums, seed, p.prompt_id) for p in game.prompts}
+    if method == "task_description":
+        descriptions = load_descriptions(methods.task_description.descriptions)
 
     def messages(p: PromptSpec, shown: dict[str, list[Record]]) -> list[dict[str, str]]:
         if method == "task_description":
-            return task_messages(gen.instruction, p.label)
+            return task_messages(gen.instruction, p.label, descriptions)
         if method == "numbers":
             return number_messages(nums, shown[p.prompt_id], p.label, starts[p.prompt_id])
         return build_messages(gen.instruction, shown[p.prompt_id], p.label)
@@ -147,6 +147,7 @@ def generate_release(
     if method == "paraphrase":
         rows = [row for f in (out_dir / "paraphrases").glob("*.jsonl") for row in read_jsonl(f)]
         report["left_out"] = sorted(row["id"] for row in rows if row["paraphrase"] is None)
+        report["left_out_count"] = len(report["left_out"])
     if method == "numbers":
         kept = [s for s in samples if is_number_sequence(split_sample(s.text, nums)[1], nums)]
         report["generated"] = len(samples)
@@ -165,8 +166,8 @@ def generate_release(
 
 
 # DP generation (generation.dp): each prompt is a pool, sampled dp.samples_per_shard samples per
-# shard. The privacy cost is accounted from the steps every shard logged, and the planned worst
-# case is checked before any sampling.
+# shard. The release's epsilon is computed before any record is drawn, from the planned steps per
+# pool (see generation.dp); settings the accountant cannot handle fail here, before any sampling.
 def dp_release(
     game: Game,
     records: Sequence[Record],
@@ -180,8 +181,8 @@ def dp_release(
     dp, gen = methods.dp, config.generation
     check_settings(dp, game.n)
     rate = dp.subsets * dp.shots / game.n
-    planned = dp.samples_per_prompt * dp.max_new_tokens  # most steps one pool can spend
-    bound = dp_epsilon(planned, rate, dp.sigma, dp.delta)
+    planned = dp.samples_per_prompt * dp.max_new_tokens  # steps per pool, if every sample runs out
+    epsilon = dp_epsilon(planned, rate, dp.sigma, dp.delta)
     by_id = {r.id: r for r in records}
     shards_per_prompt = dp.samples_per_prompt // dp.samples_per_shard
     units = [p for p in game.prompts for _ in range(shards_per_prompt)]
@@ -223,12 +224,12 @@ def dp_release(
         steps[log["prompt_id"]] += log["steps"]
     seconds = sum(log["seconds"] for log in logs)
     accounting = {
-        "epsilon": dp_epsilon(max(steps.values()), rate, dp.sigma, dp.delta),
-        "epsilon_planned_bound": bound,
+        "epsilon": epsilon,
         "delta": dp.delta,
+        "planned_steps_per_pool": planned,
         "sampling_rate": rate,
         "noise_multiplier": dp.sigma,
-        "steps": steps,
+        "steps_used": steps,  # for throughput only; data-dependent, so not used for epsilon
         "tokens_per_second": round(sum(steps.values()) / seconds, 2) if seconds else None,
         "accountant": "numerical PRV composition (Gopi et al. 2021), upper bound",
     }
@@ -250,14 +251,22 @@ def dp_release(
 # The runner (dleak.run) and the shadow releases (attacks.likelihood) call
 # generation.api.generate_release, which knows only plain generation. install() points both at
 # generate_release above, with this config's method settings, so every method runs through the
-# same runner, games, shadow releases and attacks.
+# same runner, games, shadow releases and attacks. It refuses to run if either module no longer
+# holds generate_release as a global, rather than silently leaving plain generation in place.
 def install(methods: Methods) -> None:
     import dleak.attacks.likelihood
     import dleak.run
 
     release = functools.partial(generate_release, methods=methods)
-    dleak.run.generate_release = release
-    dleak.attacks.likelihood.generate_release = release
+    for module in (dleak.run, dleak.attacks.likelihood):
+        current = getattr(module, "generate_release", None)
+        if current is not api.generate_release and getattr(current, "func", None) is not (
+            generate_release
+        ):
+            raise ValueError(
+                f"{module.__name__} no longer calls api.generate_release; update install"
+            )
+        module.generate_release = release
 
 
 # The settings that make a release differ from a plain one; in the run key and the manifest.
@@ -266,7 +275,7 @@ def _method_settings(method: str, methods: Methods) -> dict:
         p = methods.paraphrase
         return {**dataclasses.asdict(p), "model": [p.model, p.revision] if p.model else ["teacher"]}
     if method == "task_description":
-        return {"descriptions": load_descriptions()}
+        return {"descriptions": load_descriptions(methods.task_description.descriptions)}
     return dataclasses.asdict(methods.numbers)
 
 

@@ -2,9 +2,9 @@
 # the Banking77 intent names only, never from private records.
 card_ordering_setup: >-
   Questions about getting and setting up a card: activating a new card, when an ordered card will
-  arrive, ordering a physical, spare, virtual or disposable virtual card, linking a card, a card
-  that is about to expire, Visa or Mastercard, supported cards and currencies, and Apple Pay or
-  Google Pay.
+  arrive, ordering a physical, spare, virtual or disposable virtual card, the limits of disposable
+  cards, linking a card, a card that is about to expire, Visa or Mastercard, supported cards and
+  currencies, and Apple Pay or Google Pay.
 card_payments_refunds: >-
   Questions about card payments and refunds: a fee charged on a card payment, a card payment the
   customer does not recognise, a wrong exchange rate on a payment, a declined or pending payment,

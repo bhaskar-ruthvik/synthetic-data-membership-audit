@@ -7,6 +7,7 @@ from dleak.config import Config, GameConfig, Generation, Paths
 from dleak.data.game import make_game
 from dleak.eval import utility
 from dleak.generation.methods import load
+from dleak.generation.settings import DP, Methods
 from dleak.io import (
     Manifest,
     Record,
@@ -44,11 +45,18 @@ def test_real_release_matches_a_generated_release_in_size(tmp_path):
     config = Config(
         name="t", game=GameConfig(num_prompts=4), generation=Generation(samples_per_prompt=5)
     )
-    rel = read_release(utility.real_release(private, config, tmp_path / "real"))
+    rel = read_release(utility.real_release(private, config, Methods(), tmp_path / "real"))
     assert len(rel.samples) == 4 * 5
     assert rel.manifest.method == "real"
     texts = {r.text: r.label for r in private}
     assert all(texts[s.text] == s.label for s in rel.samples)  # only real private records
+    # Under a DP condition it matches the DP release's size, and a different size is refused.
+    dp_config = Config(name="t", game=GameConfig(num_prompts=2), generation=Generation(method="dp"))
+    dp_methods = Methods(dp=DP(samples_per_prompt=12))
+    dp_rel = utility.real_release(private, dp_config, dp_methods, tmp_path / "real_dp")
+    assert len(read_release(dp_rel).samples) == 2 * 12
+    with pytest.raises(ValueError, match="another size"):
+        utility.real_release(private, dp_config, Methods(dp=DP(samples_per_prompt=8)), dp_rel)
 
 
 def test_student_utility_is_measured_on_the_test_pool(tmp_path, monkeypatch):
@@ -71,7 +79,8 @@ def test_student_utility_is_measured_on_the_test_pool(tmp_path, monkeypatch):
 
     monkeypatch.setattr(utility, "predict_labels", predict)
     config = Config(name="t", device="cpu", paths=Paths(data_dir=data))
-    row = utility.evaluate_student(student, config)
+    write_student_info(tmp_path / "shadow_00", StudentInfo(str(rel), "m", "main", 9, {}, 1))
+    (row,) = utility.evaluate_students(tmp_path, config)  # target students only, from any folder
     assert set(scored) == {r.text for r in records("test", 3)}  # the test pool and nothing else
     assert row["accuracy"] == 0.5
     assert (row["method"], row["n"], row["epsilon"], row["seed"]) == ("dp", 2, 3.5, 7)

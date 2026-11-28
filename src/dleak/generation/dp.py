@@ -29,8 +29,10 @@ from dleak.io import Record
 # multiplier sigma, applied to a subsample of rate M * N / pool size. The privacy cost of every
 # token of every sample from one pool composes, and is accounted numerically (Gopi et al., 2021)
 # as a Poisson-subsampled Gaussian; the draws are without replacement, as in Tang et al., who
-# treat the two as equivalent. Each record is in one pool, so the release's epsilon is that of
-# its most used pool.
+# treat the two as equivalent. The release's epsilon is fixed before any record is drawn, from
+# the planned steps per pool (samples_per_prompt x max_new_tokens): the steps actually spent
+# depend on where samples stop, which depends on the private records. Each record is in one
+# pool, so this is the epsilon of every member.
 
 
 # Used by dp_release, before generation, so impossible settings fail before any compute is spent.
