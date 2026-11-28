@@ -1,0 +1,29 @@
+# dev_small with DP generation: one pool of 64 records per label, a few short samples per pool.
+# Checks the DP loop and accounting end to end; the epsilon here means nothing.
+# Run with: python -m dleak.generation.methods configs/dev_small_dp.yaml
+name: dev_small_dp
+seed: 0
+device: auto
+paths:
+  data_dir: data
+  results_dir: results/dev_small_dp
+models:
+  teacher: Qwen/Qwen3-0.6B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 64  # DP pool size per label
+  num_prompts: 8  # one pool per label
+  num_nonmembers: 32
+  num_games: 1
+generation:
+  method: dp
+dp:
+  subsets: 4
+  shots: 1
+  sigma: 1.0
+  delta: 1.0e-4
+  samples_per_prompt: 4
+  samples_per_shard: 4
+  max_new_tokens: 24
+attack:
+  num_shadows: 2

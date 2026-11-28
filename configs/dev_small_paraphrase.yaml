@@ -1,0 +1,18 @@
+# dev_small with paraphrased demonstrations (Qwen3-0.6B teacher paraphrases its own prompts).
+# Run with: python -m dleak.generation.methods configs/dev_small_paraphrase.yaml
+name: dev_small_paraphrase
+seed: 0
+device: auto
+paths:
+  data_dir: data
+  results_dir: results/dev_small_paraphrase
+models:
+  teacher: Qwen/Qwen3-0.6B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 4
+  num_prompts: 8
+  num_nonmembers: 32
+  num_games: 1
+generation:
+  method: paraphrase

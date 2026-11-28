@@ -1,0 +1,18 @@
+# dev_small with the task-description method (no demonstrations in the prompt).
+# Run with: python -m dleak.generation.methods configs/dev_small_task_description.yaml
+name: dev_small_task_description
+seed: 0
+device: auto
+paths:
+  data_dir: data
+  results_dir: results/dev_small_task_description
+models:
+  teacher: Qwen/Qwen3-0.6B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 4
+  num_prompts: 8
+  num_nonmembers: 32
+  num_games: 1
+generation:
+  method: task_description

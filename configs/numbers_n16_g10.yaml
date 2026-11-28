@@ -1,0 +1,23 @@
+# Number-sequence stress test at n = 16 on the same 10 games as the other *_n16_g10 configs.
+# Data only: no students are trained on number releases.
+# Run with: python -m dleak.generation.methods configs/numbers_n16_g10.yaml
+name: numbers_n16_g10
+seed: 0
+paths:
+  data_dir: ${DLEAK_ROOT}/data
+  results_dir: ${DLEAK_ROOT}/results/numbers_n16_g10
+models:
+  teacher: Qwen/Qwen3-8B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 16
+  num_prompts: 24
+  num_nonmembers: 40
+  num_games: 10
+generation:
+  method: numbers
+  samples_per_prompt: 16
+  batch_size: 4
+attack:
+  num_shadows: 8
+  batch_size: 32

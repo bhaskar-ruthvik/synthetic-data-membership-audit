@@ -1,0 +1,37 @@
+# Task-description method: one short description per topic label, written from the label names and
+# the Banking77 intent names only, never from private records.
+card_ordering_setup: >-
+  Questions about getting and setting up a card: activating a new card, when an ordered card will
+  arrive, ordering a physical, spare, virtual or disposable virtual card, linking a card, a card
+  that is about to expire, Visa or Mastercard, supported cards and currencies, and Apple Pay or
+  Google Pay.
+card_payments_refunds: >-
+  Questions about card payments and refunds: a fee charged on a card payment, a card payment the
+  customer does not recognise, a wrong exchange rate on a payment, a declined or pending payment,
+  a reverted payment, a transaction charged twice, an unrecognised direct debit, an extra charge
+  on the statement, and requesting a refund or a refund that is not showing up.
+transfers: >-
+  Questions about bank transfers: a balance not updated after a transfer, a beneficiary that is not
+  allowed, cancelling a transfer, a declined, failed or pending transfer, receiving money, a fee
+  charged on a transfer, transferring money into the account, a transfer the recipient has not
+  received, and how long transfers take.
+top_up: >-
+  Questions about topping up the account: automatic top-ups, pending, failed, reverted or
+  unverified top-ups, charges for topping up by bank transfer or by card, topping up by card, cash
+  or cheque, top-up limits, and a balance not updated after a cheque or cash deposit.
+card_problems_security: >-
+  Questions about card problems and security: a card that is not working, a card swallowed by an
+  ATM, a compromised card, contactless or a virtual card not working, a lost or stolen card or
+  phone, a blocked PIN, changing the PIN, a forgotten passcode, and where the card is accepted.
+cash_atm: >-
+  Questions about cash and ATMs: ATM support, a charge for withdrawing cash, a cash withdrawal the
+  customer does not recognise, a declined or pending withdrawal, receiving the wrong amount of
+  cash, and a wrong exchange rate on a cash withdrawal.
+account_identity: >-
+  Questions about the account and identity checks: the age limit, editing personal details,
+  closing the account, verifying identity or failing to verify it, verifying the source of funds,
+  and why identity verification is needed.
+exchange_currency: >-
+  Questions about currency exchange: the charge for exchanging money, exchange rates, exchanging
+  currency in the app, which fiat currencies are supported, and which countries the service
+  supports.

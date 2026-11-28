@@ -1,0 +1,22 @@
+# Number-sequence stress test at n = 16, on the same games as plain_n16 (5 games of 20 prompts),
+# so leakage through unrelated numbers compares with leakage through messages. Data only.
+# Run with: python -m dleak.generation.methods configs/numbers_n16.yaml
+name: numbers_n16
+seed: 0
+paths:
+  data_dir: ${DLEAK_ROOT}/data
+  results_dir: ${DLEAK_ROOT}/results/numbers_n16
+models:
+  teacher: Qwen/Qwen3-8B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 16
+  num_prompts: 20
+  num_nonmembers: 400
+  num_games: 5
+generation:
+  method: numbers
+  samples_per_prompt: 16
+attack:
+  num_shadows: 32
+  batch_size: 32
