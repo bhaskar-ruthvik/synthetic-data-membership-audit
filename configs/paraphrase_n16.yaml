@@ -1,6 +1,5 @@
-# Paraphrased demonstrations at n = 16, on the same games as students_n16 (50 games of 24
-# prompts, 3 per label, 384 samples each), so its results pair with plain generation.
-# Run with: python -m dleak.generation.methods configs/paraphrase_n16.yaml
+# Paraphrased demonstrations at n = 16 on the plain_n16 game, so it pairs with plain_n16 in eval.compare.
+# Run with: python -m dleak.generation.methods configs/paraphrase_n16.yaml [students]
 name: paraphrase_n16
 seed: 0
 paths:
@@ -11,9 +10,9 @@ models:
   student: Qwen/Qwen3-0.6B
 game:
   n: 16
-  num_prompts: 24
-  num_nonmembers: 40
-  num_games: 50
+  num_prompts: 20
+  num_nonmembers: 400
+  num_games: 5
 generation:
   method: paraphrase
   samples_per_prompt: 16

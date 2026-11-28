@@ -5,7 +5,7 @@ name: numbers_n16_control
 seed: 0
 paths:
   data_dir: ${DLEAK_ROOT}/data
-  results_dir: ${DLEAK_ROOT}/results/numbers_n16_control_control
+  results_dir: ${DLEAK_ROOT}/results/numbers_n16_control
 models:
   teacher: Qwen/Qwen3-8B
   student: Qwen/Qwen3-0.6B
