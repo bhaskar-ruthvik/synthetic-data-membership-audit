@@ -103,3 +103,55 @@ def test_shadow_releases_come_from_shadow_pool_only(tmp_path, monkeypatch):
     assert len(games) == 3
     assert all(g.member_ids() <= shadow_ids for g in games)
     assert len({frozenset(g.member_ids()) for g in games}) == 3
+
+
+class RecordingScorer(OverlapScorer):
+    def __init__(self):
+        self.pairs = []
+
+    def score(self, pairs):
+        self.pairs += pairs
+        return super().score(pairs)
+
+
+def number_attack(scorer, demonstrations=True):
+    from dleak.generation.settings import Numbers
+
+    settings = Numbers(demonstrations=demonstrations)
+    return LikelihoodAttack(scorer, "Write one.", SHADOW, n=4, top_m=1, numbers=settings)
+
+
+def test_number_attack_scores_replies_under_the_number_prompt_of_their_start():
+    scorer = RecordingScorer()
+    samples = [
+        ("101, 102, 103, 7, 8", "cards"),
+        ("201, 202, 203, 9", "cards"),
+        ("301, 302, 303, 5", "cash"),
+    ]
+    x = PRIVATE[0]  # a cards record
+    number_attack(scorer).statistic(samples, [x])
+    # Every released sample of x's label is used (not top_m), with and without x.
+    assert len(scorer.pairs) == 2 * 2
+    with_x, without_x = scorer.pairs[:2], scorer.pairs[2:]
+    assert [y for _, y in with_x] == ["7, 8", "9"] == [y for _, y in without_x]
+    for (p, _), (q, _), begin in zip(
+        with_x, without_x, ["101, 102, 103", "201, 202, 203"], strict=True
+    ):
+        assert f"starts with: {begin}." in p and f"starts with: {begin}." in q
+        assert x.text in p and x.text not in q
+
+
+def test_number_attack_shows_demonstrations_on_the_control_release():
+    # The control release had no demonstrations, but the attack's question is the same: does the
+    # release look more likely with x in the prompt?
+    scorer = RecordingScorer()
+    x = PRIVATE[0]
+    number_attack(scorer, demonstrations=False).statistic([("101, 102, 103, 7", "cards")], [x])
+    assert x.text in scorer.pairs[0][0]
+
+
+def test_number_attack_finds_a_member_whose_numbers_reach_the_replies():
+    numbered = [Record(f"p-cards-n{i}", f"card {100 + i} {200 + i}", "cards") for i in range(6)]
+    samples = [("111, 222, 333, 100, 200", "cards")]  # the reply repeats numbered[0]'s numbers
+    stats = number_attack(OverlapScorer()).statistic(samples, numbered)
+    assert stats[0] > max(stats[1:])

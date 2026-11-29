@@ -215,3 +215,22 @@ def test_compare_resamples_whole_games_for_students(tmp_path):
     games = np.array([g.split("/")[0] for g in group])
     r = compare(tmp_path / "a", tmp_path / "b", n_boot=50)["likelihood_lira"]
     assert r["auroc"] == pytest.approx(paired_bootstrap(auroc, a, b, member, games, 50, joint=True))
+
+
+def test_compare_pairs_results_written_before_canaries_existed(tmp_path):
+    # Older metrics.json have no canaries_per_label; none were planted, so they pair with newer
+    # results of the same game, but not with results that planted canaries.
+    rng = np.random.default_rng(0)
+    group = np.array(
+        [f"game_00/p{i // 4}" for i in range(40)] + [f"game_00/n{i}" for i in range(400)]
+    )
+    member = np.arange(440) < 40
+    write_results(tmp_path / "old", group, member, rng.normal(size=440))
+    for name, planted in (("new", 0), ("canaries", 4)):
+        write_results(tmp_path / name, group, member, rng.normal(size=440))
+        metrics = json.loads((tmp_path / name / "metrics.json").read_text())
+        metrics["config"]["game"] = {**GAME, "canaries_per_label": planted}
+        (tmp_path / name / "metrics.json").write_text(json.dumps(metrics))
+    assert "likelihood_lira" in compare(tmp_path / "new", tmp_path / "old", n_boot=20)
+    with pytest.raises(ValueError, match="not scored on the same candidates"):
+        compare(tmp_path / "canaries", tmp_path / "old")

@@ -253,7 +253,9 @@ def dp_release(
 # generate_release above, with this config's method settings, so every method runs through the
 # same runner, games, shadow releases and attacks. It refuses to run if either module no longer
 # holds generate_release as a global, rather than silently leaving plain generation in place.
-def install(methods: Methods) -> None:
+# For number releases the runner's likelihood attack also gets the number settings, so it scores
+# replies under the number prompt.
+def install(methods: Methods, method: str = "plain") -> None:
     import dleak.attacks.likelihood
     import dleak.run
 
@@ -267,6 +269,12 @@ def install(methods: Methods) -> None:
                 f"{module.__name__} no longer calls api.generate_release; update install"
             )
         module.generate_release = release
+    attack = dleak.attacks.likelihood.LikelihoodAttack
+    if getattr(dleak.run.LikelihoodAttack, "func", dleak.run.LikelihoodAttack) is not attack:
+        raise ValueError("dleak.run no longer uses LikelihoodAttack; update install")
+    if method == "numbers":
+        attack = functools.partial(attack, numbers=methods.numbers)
+    dleak.run.LikelihoodAttack = attack
 
 
 # The settings that make a release differ from a plain one; in the run key and the manifest.
@@ -310,8 +318,10 @@ if __name__ == "__main__":
     from dleak.run import run, run_students
 
     config, methods = load(sys.argv[1])
-    install(methods)
+    install(methods, config.generation.method)
     if sys.argv[2:] == ["students"]:
+        if config.generation.method == "numbers":  # number releases are data only
+            raise ValueError("number releases have no student stage")
         run_students(config)
     else:
         run(config)

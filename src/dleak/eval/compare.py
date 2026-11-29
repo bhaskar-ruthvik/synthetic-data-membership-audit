@@ -50,7 +50,9 @@ def compare(a_dir: str | Path, b_dir: str | Path, n_boot: int = 1000) -> dict[st
 def _load(results_dir: str | Path) -> tuple[dict[str, np.ndarray], tuple]:
     d = Path(results_dir)
     metrics = json.loads((d / "metrics.json").read_text())
-    meta = (metrics["config"]["seed"], metrics["config"]["game"], "students" in metrics)
+    # Results written before canaries existed have no canaries_per_label: none were planted.
+    game = {"canaries_per_label": 0, **metrics["config"]["game"]}
+    meta = (metrics["config"]["seed"], game, "students" in metrics)
     with np.load(d / "scores.npz", allow_pickle=True) as z:
         scores = {k: z[k] for k in z.files}
     # Results written before canaries existed have no kind: every candidate is a real record.

@@ -447,6 +447,25 @@ def test_install_points_the_runner_at_every_method(monkeypatch):
         assert release.keywords == {"methods": settings}
 
 
+def test_install_gives_the_runner_attack_the_number_settings(monkeypatch):
+    import dleak.attacks.likelihood
+    import dleak.run
+
+    monkeypatch.setattr(dleak.run, "generate_release", dleak.run.generate_release)
+    monkeypatch.setattr(
+        dleak.attacks.likelihood, "generate_release", dleak.attacks.likelihood.generate_release
+    )
+    monkeypatch.setattr(dleak.run, "LikelihoodAttack", dleak.run.LikelihoodAttack)
+    settings = Methods(numbers=Numbers(max_values=5))
+    methods.install(settings, "paraphrase")
+    assert dleak.run.LikelihoodAttack is dleak.attacks.likelihood.LikelihoodAttack
+    methods.install(settings, "numbers")
+    assert dleak.run.LikelihoodAttack.keywords == {"numbers": settings.numbers}
+    methods.install(settings, "numbers")  # installing again is harmless
+    methods.install(settings, "plain")
+    assert dleak.run.LikelihoodAttack is dleak.attacks.likelihood.LikelihoodAttack
+
+
 def test_install_refuses_a_runner_that_no_longer_calls_generate_release(monkeypatch):
     import dleak.run
 

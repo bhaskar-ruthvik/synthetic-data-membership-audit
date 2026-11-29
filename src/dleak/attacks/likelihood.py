@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import random
 from collections import defaultdict
 from collections.abc import Sequence
@@ -12,7 +13,9 @@ from dleak.attacks.scorer import Scorer
 from dleak.config import Config
 from dleak.data.game import make_game
 from dleak.generation.api import apply_filters, generate_release
+from dleak.generation.numbers import number_messages, split_sample
 from dleak.generation.prompts import build_messages, render
+from dleak.generation.settings import Numbers
 from dleak.io import Record
 
 
@@ -24,7 +27,12 @@ class LikelihoodAttack:
         log p(y | prompt with x) - log p(y | same prompt with a public record in x's place).
 
     The other n - 1 demonstrations are fixed public records from the shadow pool, so the two
-    prompts differ only in x."""
+    prompts differ only in x.
+
+    With number settings (number-sequence releases), a sample is "<start>, <reply>": y is the reply,
+    both prompts are the number prompt rebuilt from the sample's start, and every released sample
+    of label L is used, since text similarity between a message and digits carries nothing. The
+    prompts always show the demonstrations, so the no-demonstration control is attacked alike."""
 
     def __init__(
         self,
@@ -34,8 +42,11 @@ class LikelihoodAttack:
         n: int,
         top_m: int,
         seed: int = 0,
+        numbers: Numbers | None = None,
     ):
         self.scorer, self.instruction, self.top_m = scorer, instruction, top_m
+        self.numbers = numbers and dataclasses.replace(numbers, demonstrations=True)
+        self.prefixes: dict[tuple, str] = {}
         rng = random.Random(seed)
         by_label: dict[str, list[Record]] = defaultdict(list)
         for r in sorted(shadow_pool, key=lambda r: r.id):
@@ -53,18 +64,21 @@ class LikelihoodAttack:
     def statistics(
         self, jobs: Sequence[tuple[Sequence[tuple[str, str]], Sequence[Record]]]
     ) -> list[np.ndarray]:
-        stand_in = {label: self._prefix(label, None) for label in self.context}
         with_x, without_x, owner = [], [], []
         start = 0
         for public_samples, candidates in jobs:
             released: dict[str, list[str]] = defaultdict(list)
             for text, label in public_samples:
                 released[label].append(text)
-            nearest = _nearest(released, candidates, self.top_m)
+            if self.numbers:
+                nearest = [released.get(x.label, []) for x in candidates]
+            else:
+                nearest = _nearest(released, candidates, self.top_m)
             for i, (x, ys) in enumerate(zip(candidates, nearest, strict=True)):
-                prefix = self._prefix(x.label, x)
-                with_x += [(prefix, y) for y in ys]
-                without_x += [(stand_in[x.label], y) for y in ys]
+                for y in ys:
+                    begin, y = split_sample(y, self.numbers) if self.numbers else (None, y)
+                    with_x.append((self._prefix(x.label, x, begin), y))
+                    without_x.append((self._prefix(x.label, None, begin), y))
                 owner += [start + i] * len(ys)
             start += len(candidates)
         logprobs = self.scorer.score(with_x + without_x)[0]
@@ -74,10 +88,19 @@ class LikelihoodAttack:
         mean = np.divide(sums, counts, out=np.zeros(start), where=counts > 0)
         return np.split(mean, np.cumsum([len(c) for _, c in jobs])[:-1])
 
-    def _prefix(self, label: str, x: Record | None) -> str:
-        context = self.context[label]
-        demos = context[:-1] + [x or context[-1]]
-        return render(self.scorer.tokenizer, build_messages(self.instruction, demos, label))
+    # The prompt with x (or, for None, the stand-in) as the last demonstration; begin is a number
+    # sample's start. Rendered once per distinct prompt.
+    def _prefix(self, label: str, x: Record | None, begin: str | None = None) -> str:
+        key = (label, x and x.id, begin)
+        if key not in self.prefixes:
+            context = self.context[label]
+            demos = context[:-1] + [x or context[-1]]
+            if self.numbers:
+                messages = number_messages(self.numbers, demos, label, begin)
+            else:
+                messages = build_messages(self.instruction, demos, label)
+            self.prefixes[key] = render(self.scorer.tokenizer, messages)
+        return self.prefixes[key]
 
 
 # Offline LiRA with pooled variance: each candidate's statistic on the target release is compared
