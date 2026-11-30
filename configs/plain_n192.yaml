@@ -1,0 +1,24 @@
+# Plain generation on the DP game (dp_m40_sigma*): the same 192-record pool per prompt, 8 prompts,
+# 64 samples of up to 32 new tokens per prompt, 5 games. Every pool record is a demonstration in
+# one prompt, so DP and plain release the same amount of data from the same members.
+name: plain_n192
+seed: 0
+paths:
+  data_dir: ${DLEAK_ROOT}/data
+  results_dir: ${DLEAK_ROOT}/results/plain_n192
+models:
+  teacher: Qwen/Qwen3-8B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 192
+  num_prompts: 8
+  num_nonmembers: 400
+  num_games: 5
+generation:
+  method: plain
+  samples_per_prompt: 64
+  max_new_tokens: 32
+  batch_size: 1
+attack:
+  num_shadows: 32
+  batch_size: 8

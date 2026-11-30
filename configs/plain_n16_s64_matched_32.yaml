@@ -1,0 +1,23 @@
+# The plain_n16_s64 releases and shadow releases after the attack-matched filter at tau = 32 nats.
+# Also fills the leave-one-out score cache that other values of tau reuse.
+name: plain_n16_s64_matched_32
+seed: 0
+paths:
+  data_dir: ${DLEAK_ROOT}/data
+  results_dir: ${DLEAK_ROOT}/results/plain_n16_s64_matched_32
+  releases_dir: ${DLEAK_ROOT}/results/plain_n16_s64
+models:
+  teacher: Qwen/Qwen3-8B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 16
+  num_prompts: 20
+  num_nonmembers: 400
+  num_games: 5
+generation:
+  method: plain
+  matched_filter_tau: 32.0
+  samples_per_prompt: 64
+attack:
+  num_shadows: 32
+  batch_size: 32
