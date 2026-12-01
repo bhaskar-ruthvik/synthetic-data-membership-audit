@@ -305,8 +305,8 @@ def _paraphrased(prompts, demos, model, tokenizer, config: Config, methods: Meth
 
 
 if __name__ == "__main__":
-    # python -m dleak.generation.methods configs/<name>.yaml            dataset attacks
-    # python -m dleak.generation.methods configs/<name>.yaml students   student attacks
+    # python -m dleak.generation.methods configs/<group>/<name>.yaml           dataset attacks
+    # python -m dleak.generation.methods configs/<group>/<name>.yaml students  student attacks
     from dleak.run import run, run_students
 
     config, methods = load(sys.argv[1])

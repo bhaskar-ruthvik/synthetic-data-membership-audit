@@ -1,15 +1,15 @@
-# DP generation (Tang et al.) with M = 40 one-shot prompts per token and noise multiplier 8, on
+# DP generation (Tang et al.) with M = 40 one-shot prompts per token and noise multiplier 4, on
 # 5 games of one 192-record pool per label (game.n is the pool size; shadow pools are the same
-# size, so 192 must fit the shadow pool's smallest label). Planned epsilon: about 5.4 at
+# size, so 192 must fit the shadow pool's smallest label). Planned epsilon: about 12.7 at
 # delta = 1e-5 (64 samples x 32 tokens per pool). plain_n192 is plain
 # generation on this game, for paired comparison. The likelihood attack builds 192-shot prefixes;
 # attack.batch_size is kept small.
-# Run with: python -m dleak.generation.methods configs/dp_m40_sigma8.yaml [students]
-name: dp_m40_sigma8
+# Run with: python -m dleak.generation.methods configs/methods/dp_m40_sigma4.yaml [students]
+name: dp_m40_sigma4
 seed: 0
 paths:
   data_dir: ${DLEAK_ROOT}/data
-  results_dir: ${DLEAK_ROOT}/results/dp_m40_sigma8
+  results_dir: ${DLEAK_ROOT}/results/dp_m40_sigma4
 models:
   teacher: Qwen/Qwen3-8B
   student: Qwen/Qwen3-0.6B
@@ -23,7 +23,7 @@ generation:
 dp:
   subsets: 40
   shots: 1
-  sigma: 8.0
+  sigma: 4.0
 attack:
   num_shadows: 32
   batch_size: 8

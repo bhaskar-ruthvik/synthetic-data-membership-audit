@@ -273,8 +273,8 @@ def _log(message: str) -> None:
 
 
 if __name__ == "__main__":
-    # python -m dleak.run configs/<name>.yaml            dataset attacks
-    # python -m dleak.run configs/<name>.yaml students   student attacks, after the dataset run
+    # python -m dleak.run configs/<group>/<name>.yaml           dataset attacks
+    # python -m dleak.run configs/<group>/<name>.yaml students  student attacks, after dataset run
     config = load_config(sys.argv[1])
     if sys.argv[2:] == ["students"]:
         run_students(config)

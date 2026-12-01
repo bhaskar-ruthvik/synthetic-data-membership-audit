@@ -57,8 +57,8 @@ releases, and writes to `data/` and `results/dev_small/`. Only its AUROC is mean
 too few non-members for a TPR at 1% FPR.
 
 ```bash
-uv run python -m dleak.run configs/dev_small.yaml             # release attacks
-uv run python -m dleak.run configs/dev_small.yaml students    # student attacks
+uv run python -m dleak.run configs/dev/dev_small.yaml             # release attacks
+uv run python -m dleak.run configs/dev/dev_small.yaml students    # student attacks
 ```
 
 ### Full runs
@@ -69,14 +69,14 @@ The other configs write to `${DLEAK_ROOT}/data` and `${DLEAK_ROOT}/results/<name
 ```bash
 export DLEAK_ROOT=/path/to/dleak
 # plain generation, copy filter, attack-matched filter, random drop, canaries
-uv run python -m dleak.run configs/<name>.yaml [students]
+uv run python -m dleak.run configs/<group>/<name>.yaml [students]
 # paraphrase, task description, number sequences, DP
-uv run python -m dleak.generation.methods configs/<name>.yaml [students]
+uv run python -m dleak.generation.methods configs/<group>/<name>.yaml [students]
 # student accuracy: every target student in a directory, the zero-shot base model, or a
 # student trained on real private records of the same size as one release
-uv run python -m dleak.eval.utility configs/<name>.yaml $DLEAK_ROOT/results/<name>/students
-uv run python -m dleak.eval.utility configs/<name>.yaml base
-uv run python -m dleak.eval.utility configs/<name>.yaml real
+uv run python -m dleak.eval.utility configs/<group>/<name>.yaml $DLEAK_ROOT/results/<name>/students
+uv run python -m dleak.eval.utility configs/<group>/<name>.yaml base
+uv run python -m dleak.eval.utility configs/<group>/<name>.yaml real
 ```
 
 Every stage resumes: finished shards, releases, shadow releases and students are reused, so an
@@ -92,7 +92,7 @@ same `DLEAK_ROOT` and `HF_HOME` the job uses (`scripts/vision/run.sbatch` defaul
 ```bash
 uv sync
 export DLEAK_ROOT=/scratch/user/$USER/dleak HF_HOME=/scratch/user/$USER/hf_cache
-uv run python -m dleak.data.banking77 configs/plain_n16.yaml       # builds the pools
+uv run python -m dleak.data.banking77 configs/plain/plain_n16.yaml # builds the pools
 uv run hf download Qwen/Qwen3-8B && uv run hf download Qwen/Qwen3-0.6B
 ```
 
@@ -100,11 +100,11 @@ Then submit one stage per job. `DLEAK_MODULE` picks the entry point (default `dl
 the default time limit is 12 h:
 
 ```bash
-sbatch --chdir=$PWD scripts/vision/run.sbatch configs/<name>.yaml [students]
+sbatch --chdir=$PWD scripts/vision/run.sbatch configs/<group>/<name>.yaml [students]
 sbatch --chdir=$PWD --export=ALL,DLEAK_MODULE=dleak.generation.methods \
-    scripts/vision/run.sbatch configs/<name>.yaml [students]
+    scripts/vision/run.sbatch configs/<group>/<name>.yaml [students]
 sbatch --chdir=$PWD --time=04:00:00 --export=ALL,DLEAK_MODULE=dleak.eval.utility \
-    scripts/vision/run.sbatch configs/<name>.yaml base
+    scripts/vision/run.sbatch configs/<group>/<name>.yaml base
 ```
 
 ## Reproducing the results
@@ -190,7 +190,7 @@ uv run python -m dleak.eval.compare $R/students_n16_matched_32/students $R/stude
 | `src/dleak/eval/` | Metrics, bootstrap intervals, paired comparisons, student accuracy |
 | `src/dleak/run.py` | Release and student stages for plain generation, filters and canaries |
 | `src/dleak/{config,io,runtime,text}.py` | Config loading, pool and release files, devices and model loading, word runs and n-grams |
-| `configs/` | One config per condition, `dev_small*` for laptop runs, `pilot_n16` (timing pilot), `label_descriptions.yaml` (task description) |
+| `configs/` | One config per condition, in folders by experiment (see `configs/README.md`) |
 | `scripts/vision/` | Slurm job script |
 | `tests/` | Unit tests; `-m slow` loads a real model |
 | `docs/figures/` | Figures used in this README |

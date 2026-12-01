@@ -8,7 +8,8 @@
 #SBATCH --mem-per-gpu=200G
 #SBATCH --time=12:00:00
 #SBATCH --output=slurm-%x-%j.out
-# sbatch --chdir=<repo> [--time=HH:MM:SS] <repo>/scripts/vision/run.sbatch configs/<name>.yaml [students]
+# sbatch --chdir=<repo> [--time=HH:MM:SS] <repo>/scripts/vision/run.sbatch \
+#     configs/<group>/<name>.yaml [students]
 # Generation-side methods: add --export=ALL,DLEAK_MODULE=dleak.generation.methods
 set -euo pipefail
 export DLEAK_ROOT="${DLEAK_ROOT:-/scratch/user/$USER/dleak}"

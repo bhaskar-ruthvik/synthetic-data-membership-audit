@@ -1,5 +1,5 @@
 # dev_small with the task-description method (no demonstrations in the prompt).
-# Run with: python -m dleak.generation.methods configs/dev_small_task_description.yaml
+# Run with: python -m dleak.generation.methods configs/dev/dev_small_task_description.yaml
 name: dev_small_task_description
 seed: 0
 device: auto

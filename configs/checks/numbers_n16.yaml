@@ -1,6 +1,6 @@
 # Number-sequence stress test at n = 16, on the same games as plain_n16 (5 games of 20 prompts),
 # so leakage through unrelated numbers compares with leakage through messages. Data only.
-# Run with: python -m dleak.generation.methods configs/numbers_n16.yaml
+# Run with: python -m dleak.generation.methods configs/checks/numbers_n16.yaml
 name: numbers_n16
 seed: 0
 paths:

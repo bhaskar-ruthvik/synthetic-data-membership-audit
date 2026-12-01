@@ -428,7 +428,8 @@ def test_method_sections_load_beside_the_usual_config(tmp_path, monkeypatch):
     config, m = methods.load(path)
     assert config == Config(name="x", game=dleak.config.GameConfig(n=8))
     assert m.dp.sigma == 3.0 and not m.numbers.demonstrations and m.paraphrase == Paraphrase()
-    for existing in sorted((REPO / "configs").glob("plain_*.yaml")):  # plain configs load as before
+    # plain configs load as before
+    for existing in sorted((REPO / "configs").rglob("plain_*.yaml")):
         monkeypatch.setenv("DLEAK_ROOT", "/tmp/dleak")
         assert methods.load(existing) == (dleak.config.load_config(existing), Methods())
 

@@ -1,5 +1,5 @@
 # Task description only at n = 16 on the plain_n16 game, so it pairs with plain_n16 in eval.compare.
-# Run with: python -m dleak.generation.methods configs/task_description_n16.yaml [students]
+# Run with: python -m dleak.generation.methods configs/methods/task_description_n16.yaml [students]
 name: task_description_n16
 seed: 0
 paths:

@@ -89,7 +89,7 @@ def test_student_utility_is_measured_on_the_test_pool(tmp_path, monkeypatch):
 
 def test_every_config_loads(monkeypatch):
     monkeypatch.setenv("DLEAK_ROOT", "/tmp/dleak")
-    paths = sorted((REPO / "configs").glob("*.yaml"))
+    paths = sorted((REPO / "configs").rglob("*.yaml"))
     for path in paths:
         if path.name != "label_descriptions.yaml":
             assert load(path)[0].name == path.stem

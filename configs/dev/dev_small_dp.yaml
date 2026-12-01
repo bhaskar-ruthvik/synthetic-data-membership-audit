@@ -1,7 +1,7 @@
 # dev_small with DP generation at the full configs' vote (M = 40 one-shot prompts per token) and
 # sigma = 4, on one 64-record pool per label. For checking that the text is readable at this
 # M / sigma before a full run; epsilon here means nothing.
-# Run with: python -m dleak.generation.methods configs/dev_small_dp.yaml
+# Run with: python -m dleak.generation.methods configs/dev/dev_small_dp.yaml
 name: dev_small_dp
 seed: 0
 device: auto

@@ -4,7 +4,7 @@
 # delta = 1e-5 (64 samples x 32 tokens per pool). plain_n192 is plain
 # generation on this game, for paired comparison. The likelihood attack builds 192-shot prefixes;
 # attack.batch_size is kept small.
-# Run with: python -m dleak.generation.methods configs/dp_m40_sigma6.yaml [students]
+# Run with: python -m dleak.generation.methods configs/methods/dp_m40_sigma6.yaml [students]
 name: dp_m40_sigma6
 seed: 0
 paths:

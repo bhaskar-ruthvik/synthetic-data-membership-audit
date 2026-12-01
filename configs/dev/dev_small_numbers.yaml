@@ -1,5 +1,5 @@
 # dev_small with number-sequence releases (data only, no students).
-# Run with: python -m dleak.generation.methods configs/dev_small_numbers.yaml
+# Run with: python -m dleak.generation.methods configs/dev/dev_small_numbers.yaml
 name: dev_small_numbers
 seed: 0
 device: auto

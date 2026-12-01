@@ -1,5 +1,5 @@
 # dev_small with paraphrased demonstrations (Qwen3-0.6B teacher paraphrases its own prompts).
-# Run with: python -m dleak.generation.methods configs/dev_small_paraphrase.yaml
+# Run with: python -m dleak.generation.methods configs/dev/dev_small_paraphrase.yaml
 name: dev_small_paraphrase
 seed: 0
 device: auto

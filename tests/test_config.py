@@ -14,7 +14,7 @@ def write(tmp_path, text):
 
 
 def test_dev_small_loads():
-    config = load_config(REPO / "configs" / "dev_small.yaml")
+    config = load_config(REPO / "configs" / "dev" / "dev_small.yaml")
     assert config.name == "dev_small"
     assert config.paths.results_dir == Path("results/dev_small")
 

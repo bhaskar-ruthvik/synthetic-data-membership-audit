@@ -189,7 +189,7 @@ def _word_trigrams(text: str) -> set[tuple[str, ...]]:
     return ngrams(tokens, 3) if len(tokens) >= 3 else {tuple(tokens)}
 
 
-# python -m dleak.data.banking77 configs/<name>.yaml
+# python -m dleak.data.banking77 configs/<group>/<name>.yaml
 if __name__ == "__main__":
     for name, pool in build_pools(load_config(sys.argv[1])).items():
         print(f"{name}: {len(pool)} records")

@@ -1,6 +1,6 @@
 # Control for numbers_n16: the same number prompts and games with no demonstrations, so the
 # attacks have a baseline.
-# Run with: python -m dleak.generation.methods configs/numbers_n16_control.yaml
+# Run with: python -m dleak.generation.methods configs/checks/numbers_n16_control.yaml
 name: numbers_n16_control
 seed: 0
 paths:

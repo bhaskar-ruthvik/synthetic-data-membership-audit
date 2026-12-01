@@ -134,9 +134,9 @@ def _evaluate(scorer: Scorer, config: Config) -> dict:
 
 
 if __name__ == "__main__":
-    # python -m dleak.eval.utility configs/<name>.yaml <students dir>   every target student there
-    # python -m dleak.eval.utility configs/<name>.yaml base             zero-shot base model
-    # python -m dleak.eval.utility configs/<name>.yaml real             student on real records
+    # python -m dleak.eval.utility configs/<group>/<name>.yaml <students dir>  each target student
+    # python -m dleak.eval.utility configs/<group>/<name>.yaml base            zero-shot base model
+    # python -m dleak.eval.utility configs/<group>/<name>.yaml real            real-records student
     config, methods = load(sys.argv[1])
     out = config.paths.results_dir
     if not pool_path(config, "test").exists():
