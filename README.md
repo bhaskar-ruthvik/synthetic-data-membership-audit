@@ -25,7 +25,7 @@ Release LiRA AUROC falls with the number of demonstrations: 0.598 at n = 4, 0.56
 |---|---|---|
 | No defense | 0.567 | 0.642 |
 | Copy filter | 0.562 | 0.628 |
-| Attack-matched filter, 34% kept / random drop | 0.554 / 0.561 | 0.524 / 0.542 |
+| Attack-matched filter at tau = 32 (36% kept) / random drop | 0.552 / 0.555 | 0.524 / 0.542 |
 | Paraphrased demonstrations | 0.563 | 0.626 |
 | Task description only | 0.512 | 0.586 |
 | DP, ε ≈ 12.7 / 7.7 / 5.4 (own game) | 0.502 / 0.506 / 0.506 | 0.686 / 0.717 / 0.696 |
@@ -119,8 +119,8 @@ releases or shadow releases.
 |---|---|---|---|
 | Attacks on release and students, n = 4 and 16 (50 games) | `students_n4`, `students_n16` | `dleak.run`, then `students` | 2-3 h per stage |
 | Attacks by n (2, 5 and 13 games) | `plain_n4`, `plain_n16`, `plain_n64` | `dleak.run` [`students`] | 2-3 h per stage |
-| Copy filter (reuses the plain releases) | `plain_n{4,16,64}_filtered` | `dleak.run` | minutes |
-| Attack-matched filter and random drop, tau in {4, 32, 64, 128, 256} (reuse `plain_n16`) | `plain_n16_matched_*`, `plain_n16_random_*` | `dleak.run` | 10-30 min each |
+| Copy filter (reuses the plain releases) | `plain_n{4,16,64}_filtered` | `dleak.run` [`students`] | minutes, then 1-1.5 h |
+| Attack-matched filter and random drop, tau in {4, 32, 64, 128, 256} (reuse `plain_n16`) | `plain_n16_matched_*`, `plain_n16_random_*` | `dleak.run` [`students`, tau = 32] | 10-30 min each, students 1-1.5 h |
 | Same on students, tau = 32 (reuse `students_n16`) | `students_n16_matched_32`, `students_n16_random_32` | `dleak.run` [`students`] | 2 h per stage |
 | Paraphrased demonstrations | `paraphrase_n16` | `dleak.generation.methods` [`students`] | 1.5 h per stage |
 | Task description only | `task_description_n16` | `dleak.generation.methods` [`students`] | 1 h per stage |
@@ -157,7 +157,7 @@ uv run python -m dleak.eval.compare $R/students_n16_matched_32/students $R/stude
 - **Student attacks.** The student's log-likelihood of the candidate's training example (message,
   topic and end token) minus the base model's, its LiRA version against 32 shadow students, and
   every release attack applied to text the student generates (as many samples as its training
-  set, same sampling settings as the release).
+  set, same temperature and top-p as the release).
 - **Metrics.** AUROC, and TPR at 1% FPR. Each game is split in half, members and non-members
   alike; the threshold is set on the first half's non-members and read on the second half.
   95% bootstrap intervals (1,000 draws) resample members by prompt and non-members individually;
@@ -165,6 +165,9 @@ uv run python -m dleak.eval.compare $R/students_n16_matched_32/students $R/stude
   excludes 0.5 and the TPR lower bound is above 1%.
 - **Control.** Every attack is also scored with membership shuffled within each topic
   (`shuffled_label_control` in `metrics.json`); it stays at chance.
+- **Number sequences.** A stress test: the prompt keeps the demonstrations but asks the teacher to
+  continue a random number sequence, so any signal must travel through numbers unrelated to the
+  records. A control release uses the same prompts without demonstrations.
 - **DP.** Tang et al. (2024): every token is a noisy vote over 40 one-shot prompts drawn from the
   pool, with 64 samples of up to 32 tokens per pool. The planned ε is an upper bound at δ = 1e-5.
 
@@ -172,7 +175,7 @@ uv run python -m dleak.eval.compare $R/students_n16_matched_32/students $R/stude
 |---|---|
 | Teacher sampling | temperature 1.0, top-p 0.95, up to 64 new tokens, 16 samples per prompt |
 | Game size (n = 16, defenses) | 20 prompts (320 members) and 400 non-members per game, 5 games |
-| Game size (students, 50 games) | 24 prompts (384 members) and 40 non-members per game |
+| Game size (students, n = 16, 50 games) | 24 prompts (384 members) and 40 non-members per game |
 | Likelihood attack | 20 nearest released samples per candidate, 32 shadow releases |
 | Student fine-tuning | LoRA r = 16, α = 32, dropout 0.05; lr 2e-4, 3 epochs, batch 16, 128 tokens |
 
@@ -186,6 +189,7 @@ uv run python -m dleak.eval.compare $R/students_n16_matched_32/students $R/stude
 | `src/dleak/attacks/` | Scorer, copy and likelihood attacks, offline LiRA |
 | `src/dleak/eval/` | Metrics, bootstrap intervals, paired comparisons, student accuracy |
 | `src/dleak/run.py` | Release and student stages for plain generation, filters and canaries |
+| `src/dleak/{config,io,runtime,text}.py` | Config loading, pool and release files, devices and model loading, word runs and n-grams |
 | `configs/` | One config per condition, `dev_small*` for laptop runs, `pilot_n16` (timing pilot), `label_descriptions.yaml` (task description) |
 | `scripts/vision/` | Slurm job script |
 | `tests/` | Unit tests; `-m slow` loads a real model |

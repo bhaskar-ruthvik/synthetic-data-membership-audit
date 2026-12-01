@@ -6,5 +6,5 @@ public teacher and the shadow pool) and returns one membership score per candida
 | File | Contents |
 |---|---|
 | `copy.py` | Copy attack: the longest word run a candidate shares with a released sample of its topic. |
-| `likelihood.py` | Likelihood attack (candidate vs a public same-topic record as the last demonstration, scored on the 20 nearest released samples) and offline LiRA with pooled variance over shadow releases. |
+| `likelihood.py` | Likelihood attack (candidate vs a public same-topic record as the last demonstration, scored on the 20 nearest released samples) `make_shadow_releases` (the attacker's releases from the shadow pool), and offline LiRA with pooled variance over them. |
 | `scorer.py` | Batched log-likelihoods under a model, with an on-disk cache. |

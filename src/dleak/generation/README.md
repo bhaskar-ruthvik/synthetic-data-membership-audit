@@ -5,7 +5,7 @@ the game and settings. Finished shards and releases are reused when a run is res
 
 | File | Contents |
 |---|---|
-| `api.py` | Plain generation and the teacher loader. |
+| `api.py` | Plain generation, the teacher loader, the teacher as a scorer, and `apply_filters` (copy and attack-matched filters on a release). |
 | `methods.py` | Paraphrase, task description, number sequences and DP; `load` reads their config sections and `install` points the runner at them. Entry point: `python -m dleak.generation.methods <config> [students]`. |
 | `settings.py` | Settings of those methods. |
 | `teacher.py`, `prompts.py`, `shards.py` | Sampling from the teacher, prompt construction (shared with the likelihood attack) and sharded, resumable generation. |
