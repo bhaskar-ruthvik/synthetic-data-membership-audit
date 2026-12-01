@@ -1,0 +1,24 @@
+# The plain_n16_s64 releases and shadow releases with each prompt keeping as many samples, at
+# random, as under the attack-matched filter at tau = 64 nats (its control).
+name: plain_n16_s64_random_64
+seed: 0
+paths:
+  data_dir: ${DLEAK_ROOT}/data
+  results_dir: ${DLEAK_ROOT}/results/plain_n16_s64_random_64
+  releases_dir: ${DLEAK_ROOT}/results/plain_n16_s64
+models:
+  teacher: Qwen/Qwen3-8B
+  student: Qwen/Qwen3-0.6B
+game:
+  n: 16
+  num_prompts: 20
+  num_nonmembers: 400
+  num_games: 5
+generation:
+  method: plain
+  matched_filter_tau: 64.0
+  matched_filter_control: true
+  samples_per_prompt: 64
+attack:
+  num_shadows: 32
+  batch_size: 32
