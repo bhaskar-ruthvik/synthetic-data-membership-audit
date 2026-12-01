@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from dleak.io import Record, Release
+from dleak.io import Game, Record, Release
 
 
 @dataclass(frozen=True)
@@ -24,8 +24,12 @@ class Candidates:
 
 # Used once per release; candidates from several games of one condition are pooled with concat().
 def candidates(release: Release, records: Sequence[Record]) -> Candidates:
+    return game_candidates(release.manifest.game, release.manifest.run_id, records)
+
+
+# The same from a game and its release's name, for attacks that read no release (query access).
+def game_candidates(game: Game, run: str, records: Sequence[Record]) -> Candidates:
     by_id = {r.id: r for r in records}
-    game, run = release.manifest.game, release.manifest.run_id
     rows = [(by_id[m], True, f"{run}/{p.prompt_id}") for p in game.prompts for m in p.member_ids]
     rows += [(by_id[m], False, f"{run}/{m}") for m in game.nonmember_ids]
     return Candidates(

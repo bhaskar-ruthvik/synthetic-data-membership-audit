@@ -127,6 +127,7 @@ releases or shadow releases.
 | DP generation, sigma in {4, 6, 8} (resubmit, or pass `--time`) | `dp_m40_sigma{4,6,8}` | `dleak.generation.methods` [`students`] | 25-28 h, then 5-8 h |
 | Number-sequence stress test and its control (release only) | `numbers_n16`, `numbers_n16_control` | `dleak.generation.methods` | 2.5-3.5 h |
 | Planted canaries (reuse `students_n16` shadows) | `canaries_n16` | `dleak.run` | under 1 h |
+| Query-access reference (plain and paraphrased prompts) | `students_n4`, `students_n16`, `plain_n16`, `plain_n64`, `paraphrase_n16` | `dleak.attacks.query` | 1-3 h each |
 | Student accuracy | any of the above | `dleak.eval.utility` | 5-50 min |
 | Accuracy references: real records (320 for `plain_n16`, 512 for `dp_m40_sigma4`) and zero-shot | `plain_n16`, `dp_m40_sigma4` | `dleak.eval.utility ... real` / `base` | minutes |
 
@@ -137,6 +138,9 @@ drop, or a defense and the plain release), with 95% intervals:
 R=$DLEAK_ROOT/results
 uv run python -m dleak.eval.compare $R/plain_n16_matched_32 $R/plain_n16_random_32
 uv run python -m dleak.eval.compare $R/students_n16_matched_32/students $R/students_n16/students
+# two differently named attacks on the same candidates: query access vs the release
+uv run python -m dleak.eval.compare $R/students_n16/query $R/students_n16 \
+    query_likelihood_lira likelihood_lira
 ```
 
 ## Method
@@ -158,6 +162,12 @@ uv run python -m dleak.eval.compare $R/students_n16_matched_32/students $R/stude
   topic and end token) minus the base model's, its LiRA version against 32 shadow students, and
   every release attack applied to text the student generates (as many samples as its training
   set, same temperature and top-p as the release).
+- **Query access (reference).** An adversary who can query each deployed prompt (its topic known,
+  its demonstrations not) scores a candidate on every prompt of its topic and keeps the largest,
+  minus the same under a prompt of public stand-ins: the candidate's likelihood (with offline
+  LiRA over 32 shadow games), a Repeat-style continuation of its first three words and an
+  Inquiry ("have you seen this message"), after Wen et al. (2024). Results in
+  `results/<name>/query/`.
 - **Metrics.** AUROC, and TPR at 1% FPR. Each game is split in half, members and non-members
   alike; the threshold is set on the first half's non-members and read on the second half.
   95% bootstrap intervals (1,000 draws) resample members by prompt and non-members individually;

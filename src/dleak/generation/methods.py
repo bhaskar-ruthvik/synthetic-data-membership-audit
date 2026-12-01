@@ -99,8 +99,8 @@ def generate_release(
         shown = demos
         if method == "paraphrase":
             shown = _paraphrased(prompts, demos, model, tokenizer, config, methods, shard_seed)
-            # For debugging only; attacks read data.jsonl and the manifest, never this file.
-            # A null paraphrase marks a record left out of its prompt.
+            # Release attacks read data.jsonl and the manifest; the query attacks rebuild the
+            # prompts from this file. A null paraphrase marks a record left out of its prompt.
             rewritten = {r.id: r.text for p in prompts for r in shown[p.prompt_id]}
             write_jsonl(
                 out_dir / "paraphrases" / f"{shard_seed}.jsonl",

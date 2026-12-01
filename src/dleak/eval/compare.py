@@ -17,26 +17,37 @@ NOT_SCORES = ("member", "group", "kind")
 # candidates in the same order): AUROC and the calibrated TPR at 1% FPR the reading rule uses,
 # per attack both share. Resampling units, bootstrap draws and the calibration split are those of
 # each condition's own metrics.json, so the point differences are the differences of its values;
-# the student stage resamples whole games.
-def compare(a_dir: str | Path, b_dir: str | Path, n_boot: int = 1000) -> dict[str, dict]:
+# the student stage resamples whole games. attacks = (attack in a, attack in b) compares two
+# differently named attacks instead, e.g. a query attack with a release or student attack on the
+# same candidates; whole games are resampled if either side is a student stage.
+def compare(
+    a_dir: str | Path, b_dir: str | Path, n_boot: int = 1000, attacks: tuple[str, str] | None = None
+) -> dict[str, dict]:
     (a, meta_a), (b, meta_b) = _load(a_dir), _load(b_dir)
     groups = [_same_game(a["group"]), _same_game(b["group"])]
     same = (
-        meta_a == meta_b
+        meta_a[:2] == meta_b[:2]
+        and (attacks is not None or meta_a[2] == meta_b[2])
         and np.array_equal(a["member"], b["member"])
         and np.array_equal(a["kind"], b["kind"])
         and np.array_equal(*groups)
     )
     if not same:
         raise ValueError(f"{a_dir} and {b_dir} are not scored on the same candidates")
-    seed, game, students = meta_a
+    seed, students = meta_a[0], meta_a[2] or meta_b[2]
     real = a["kind"] == "real"
     member, group = a["member"].astype(bool)[real], groups[0][real]
     cal = calibration_split(group, member, seed)
     unit = np.array([g.split("/")[0] for g in group]) if students else group
+    if attacks:
+        names = [(f"{attacks[0]} - {attacks[1]}", *attacks)]
+    else:
+        names = [(n, n, n) for n in sorted(set(a) & set(b) - set(NOT_SCORES))]
+    if not names:
+        raise ValueError("no attack in common; name one attack of each with attacks=(a, b)")
     out = {}
-    for name in sorted(set(a) & set(b) - set(NOT_SCORES)):
-        x, y = a[name][real], b[name][real]
+    for name, name_a, name_b in names:
+        x, y = a[name_a][real], b[name_b][real]
         out[name] = {
             "auroc": paired_bootstrap(auroc, x, y, member, unit, n_boot, joint=students),
             "tpr_at_1pct_test": paired_bootstrap(
@@ -69,9 +80,13 @@ def _same_game(group: np.ndarray) -> np.ndarray:
 
 if __name__ == "__main__":
     # python -m dleak.eval.compare <results dir a> <results dir b>     (append /students to both
-    # for the student stage)
+    # for the student stage; /query for the query attacks)
+    # python -m dleak.eval.compare <dir a> <dir b> <attack in a> <attack in b>
+    if len(sys.argv) not in (3, 5):
+        raise SystemExit("usage: compare <dir a> <dir b> [<attack in a> <attack in b>]")
     a_dir, b_dir = sys.argv[1:3]
-    for name, r in compare(a_dir, b_dir).items():
+    pair = tuple(sys.argv[3:5]) if len(sys.argv) == 5 else None
+    for name, r in compare(a_dir, b_dir, attacks=pair).items():
         d, lo, hi = r["auroc"]
         t, tlo, thi = (100 * v for v in r["tpr_at_1pct_test"])
         print(
