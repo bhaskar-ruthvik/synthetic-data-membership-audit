@@ -1,0 +1,23 @@
+# The plain_n16 releases and shadow releases with Qwen3-1.7B as the student instead of Qwen3-0.6B:
+# the auxiliary-model baseline (Mitchell et al.) with a larger model than the publisher's student.
+# Student stage only: python -m dleak.run configs/plain/plain_n16_student_1p7b.yaml students
+name: plain_n16_student_1p7b
+seed: 0
+paths:
+  data_dir: ${DLEAK_ROOT}/data
+  results_dir: ${DLEAK_ROOT}/results/plain_n16_student_1p7b
+  releases_dir: ${DLEAK_ROOT}/results/plain_n16
+models:
+  teacher: Qwen/Qwen3-8B
+  student: Qwen/Qwen3-1.7B
+game:
+  n: 16
+  num_prompts: 20
+  num_nonmembers: 400
+  num_games: 5
+generation:
+  method: plain
+  samples_per_prompt: 16
+attack:
+  num_shadows: 32
+  batch_size: 32
