@@ -90,7 +90,7 @@ class StudentInfo:
     created_at: str = ""
 
 
-# Used by the data module to save the private, shadow and dev pools.
+# Used by the data module to save the private, shadow, dev and test pools.
 def write_pool(path: str | Path, records: Iterable[Record]) -> None:
     records = list(records)
     _check_unique_ids(records)
@@ -102,20 +102,6 @@ def read_pool(path: str | Path) -> list[Record]:
     records = [Record(**row) for row in read_jsonl(path)]
     _check_unique_ids(records)
     return records
-
-
-# Used when an experiment draws its game; generation then reads it back.
-def write_game(path: str | Path, game: Game) -> None:
-    _check_game(game)
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_text(json.dumps(dataclasses.asdict(game), indent=2))
-
-
-# Used by generate_release (all methods) and by attacks to get candidates.
-def read_game(path: str | Path) -> Game:
-    game = _game_from_dict(json.loads(Path(path).read_text()))
-    _check_game(game)
-    return game
 
 
 # Used by generate_release to save each synthetic release.

@@ -7,7 +7,7 @@ import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 
-# Used by load_model and student training.
+# "auto" picks CUDA, then MPS, then CPU.
 def resolve_device(device: str = "auto") -> torch.device:
     if device != "auto":
         return torch.device(device)
@@ -25,7 +25,7 @@ def set_seed(seed: int) -> None:
     torch.manual_seed(seed)
 
 
-# Used wherever a model is loaded (teacher, scorer, students). Defaults to bfloat16 on GPU.
+# Used wherever a model is loaded (teacher, scorer, students): float32 on CPU, bfloat16 otherwise.
 def load_model(name: str, revision: str, device: torch.device, dtype: torch.dtype | None = None):
     tokenizer = AutoTokenizer.from_pretrained(name, revision=revision)
     dtype = dtype or (torch.float32 if device.type == "cpu" else torch.bfloat16)

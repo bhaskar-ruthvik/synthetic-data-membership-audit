@@ -30,7 +30,7 @@ class Scorer:
         self.batch_size = batch_size
         self.cache = ScoreCache(cache_path)
 
-    # The public teacher as a scorer (release-only attacks).
+    # A model loaded from the hub as a scorer (the base student, for student attacks and accuracy).
     @classmethod
     def load(
         cls,

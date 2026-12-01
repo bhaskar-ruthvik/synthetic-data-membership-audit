@@ -22,9 +22,9 @@ from dleak.runtime import load_model, resolve_device, set_seed
 METHODS = ("plain", "paraphrase", "task_description", "dp", "numbers")
 
 
-# Entry point for every generation method. `records` must contain the text of every member
-# (the private pool plus any planted records). Writes the release to out_dir and returns it; a
-# finished release is returned as it is.
+# Plain generation; the other methods go through generation.methods.generate_release. `records`
+# must contain the text of every member (the private pool plus any planted records). Writes the
+# release to out_dir and returns it; a finished release is returned as it is.
 def generate_release(
     game: Game,
     records: Sequence[Record],

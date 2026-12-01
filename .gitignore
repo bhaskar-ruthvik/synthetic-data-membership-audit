@@ -6,21 +6,15 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Data and models (pulled or generated, never committed)
+# Data (pulled or generated, never committed)
 /data/
-/checkpoints/
-/hf_cache/
-/wandb/
 
-# Results: outputs are ignored, manifests are kept
+# Results (generated, never committed)
 results/**
 !results/.gitkeep
-!results/**/
-!results/**/manifest.json
 
 # Cluster logs
 slurm-*.out
-/logs/
 
 # OS / editors
 .DS_Store

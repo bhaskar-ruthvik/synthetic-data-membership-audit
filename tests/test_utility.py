@@ -87,15 +87,6 @@ def test_student_utility_is_measured_on_the_test_pool(tmp_path, monkeypatch):
     assert json.loads((student / "utility.json").read_text()) == row
 
 
-def test_matched_keeps_the_settings_inside_the_band():
-    rows = [
-        {"method": "plain", "n": 4, "accuracy": 0.70},
-        {"method": "plain", "n": 16, "accuracy": 0.82},
-        {"method": "dp", "n": 192, "accuracy": 0.79},
-    ]
-    assert utility.matched(rows, 0.78, 0.85) == {"plain": [rows[1]], "dp": [rows[2]]}
-
-
 def test_every_config_loads(monkeypatch):
     monkeypatch.setenv("DLEAK_ROOT", "/tmp/dleak")
     paths = sorted((REPO / "configs").glob("*.yaml"))

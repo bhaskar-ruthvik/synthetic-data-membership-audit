@@ -1,8 +1,6 @@
 import dataclasses
-import time
 
 import pytest
-import torch
 
 from dleak.config import Config, Generation, Models
 from dleak.data.game import make_game
@@ -86,14 +84,3 @@ def test_dp_release_on_the_small_teacher(tmp_path):
     acc = rel.manifest.config["dp_accounting"]
     assert acc["epsilon"] > 0 and acc["tokens_per_second"] > 0
     print(acc, [s.text for s in rel.samples])
-
-
-def test_dp_throughput_on_this_machine():
-    # Decides how large the DP release can be: generated tokens per second with the dp_sigma*
-    # settings (M = 10 one-shot prompts, 4 samples in parallel).
-    model, tokenizer = load_teacher(config(device="cuda" if torch.cuda.is_available() else "cpu"))
-    dp = DP(max_new_tokens=8)
-    pool = RECORDS * 5  # at least M * N records
-    start = time.perf_counter()
-    _, steps = dp_sample(model, tokenizer, Generation().instruction, pool, "cards", dp, 4, 0)
-    print(f"{steps / (time.perf_counter() - start):.2f} DP tokens per second")

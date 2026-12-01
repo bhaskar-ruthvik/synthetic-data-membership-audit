@@ -402,7 +402,7 @@ def test_resumed_dp_release_matches_and_keeps_its_privacy_cost(tmp_path, drawn):
         dp_release(tmp_path / "a")
 
 
-# Running through Bhaskar's code without changing it
+# Dispatch to the plain generation path and the shared config
 
 
 def test_unknown_method_rejected(tmp_path):
@@ -412,9 +412,10 @@ def test_unknown_method_rejected(tmp_path):
 
 def test_plain_is_generation_api_unchanged(tmp_path, monkeypatch):
     fake_teacher(monkeypatch, [])
-    ours = methods.generate_release(small_game(), pool(), "plain", Config(name="t"), tmp_path, 0)
-    theirs = api.generate_release(small_game(), pool(), "plain", Config(name="t"), tmp_path, 0)
-    assert ours == theirs and read_release(ours).manifest.method == "plain"
+    args = small_game(), pool(), "plain", Config(name="t"), tmp_path, 0
+    via_methods = methods.generate_release(*args)
+    via_api = api.generate_release(*args)
+    assert via_methods == via_api and read_release(via_methods).manifest.method == "plain"
 
 
 def test_method_sections_load_beside_the_usual_config(tmp_path, monkeypatch):
@@ -427,7 +428,7 @@ def test_method_sections_load_beside_the_usual_config(tmp_path, monkeypatch):
     config, m = methods.load(path)
     assert config == Config(name="x", game=dleak.config.GameConfig(n=8))
     assert m.dp.sigma == 3.0 and not m.numbers.demonstrations and m.paraphrase == Paraphrase()
-    for existing in sorted((REPO / "configs").glob("plain_*.yaml")):  # his configs load as before
+    for existing in sorted((REPO / "configs").glob("plain_*.yaml")):  # plain configs load as before
         monkeypatch.setenv("DLEAK_ROOT", "/tmp/dleak")
         assert methods.load(existing) == (dleak.config.load_config(existing), Methods())
 

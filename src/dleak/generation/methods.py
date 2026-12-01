@@ -8,7 +8,6 @@ import sys
 import tempfile
 import time
 from collections.abc import Sequence
-from functools import cache
 from pathlib import Path
 
 import yaml
@@ -41,11 +40,11 @@ from dleak.io import (
     write_jsonl,
     write_release,
 )
-from dleak.runtime import load_model, resolve_device, set_seed
+from dleak.runtime import resolve_device, set_seed
 
 
-# A config file with the method sections (paraphrase, numbers, dp) as well as the usual ones.
-# The usual sections go through config.load_config unchanged.
+# A config file with the method sections (paraphrase, task_description, numbers, dp) as well as
+# the usual ones. The usual sections go through config.load_config unchanged.
 def load(path: str | Path) -> tuple[Config, Methods]:
     raw = yaml.safe_load(Path(path).read_text())
     methods = Methods(
@@ -299,17 +298,10 @@ def _generation_key(config: Config) -> dict:
 def _paraphrased(prompts, demos, model, tokenizer, config: Config, methods: Methods, seed: int):
     p = methods.paraphrase
     if p.model:
-        model, tokenizer = _load(p.model, p.revision, str(resolve_device(config.device)))
+        model, tokenizer = api._load(p.model, p.revision, str(resolve_device(config.device)))
     records = [r for q in prompts for r in demos[q.prompt_id]]
     new = paraphrase_records(records, model, tokenizer, p, config.generation, seed, sample)
     return {q.prompt_id: [new[r.id] for r in demos[q.prompt_id] if r.id in new] for q in prompts}
-
-
-@cache
-def _load(name: str, revision: str, device: str):
-    import torch
-
-    return load_model(name, revision, torch.device(device))
 
 
 if __name__ == "__main__":

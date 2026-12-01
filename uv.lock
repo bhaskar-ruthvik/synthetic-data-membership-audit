@@ -247,9 +247,7 @@ source = { editable = "." }
 dependencies = [
     { name = "datasets" },
     { name = "numpy" },
-    { name = "pandas" },
     { name = "peft" },
-    { name = "pyarrow" },
     { name = "pyyaml" },
     { name = "scikit-learn" },
     { name = "scipy" },
@@ -267,9 +265,7 @@ dev = [
 requires-dist = [
     { name = "datasets", specifier = ">=3.0" },
     { name = "numpy", specifier = ">=2.0" },
-    { name = "pandas", specifier = ">=2.2" },
     { name = "peft", specifier = ">=0.15" },
-    { name = "pyarrow", specifier = ">=17.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "scikit-learn", specifier = ">=1.5" },
     { name = "scipy", specifier = ">=1.14" },

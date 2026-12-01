@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# Settings of the paraphrase, number-sequence and DP methods. They are read from the same YAML
-# config as everything else, in sections of their own (see generation.methods.load).
+# Settings of the paraphrase, task description, number-sequence and DP methods. They are read from
+# the same YAML config as everything else, in sections of their own (see generation.methods.load).
 
 
 @dataclass(frozen=True)

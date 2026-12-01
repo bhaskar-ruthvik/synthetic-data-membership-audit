@@ -6,10 +6,8 @@ from dleak.io import (
     PromptSpec,
     Record,
     Sample,
-    read_game,
     read_pool,
     read_release,
-    write_game,
     write_pool,
     write_release,
 )
@@ -53,11 +51,6 @@ def test_pool_duplicate_ids_rejected(tmp_path):
         write_pool(tmp_path / "p.jsonl", [Record("a", "x", "l"), Record("a", "y", "l")])
 
 
-def test_game_roundtrip(tmp_path):
-    write_game(tmp_path / "game.json", game())
-    assert read_game(tmp_path / "game.json") == game()
-
-
 def test_release_carries_game_unchanged(tmp_path):
     release = read_release(write_release(tmp_path / "rel", SAMPLES, manifest()))
     assert list(release.samples) == SAMPLES
@@ -82,8 +75,6 @@ def test_adversary_view_has_no_prompt_ids(tmp_path):
     ],
 )
 def test_corrupt_ground_truth_rejected(tmp_path, overrides, error):
-    with pytest.raises(ValueError, match=error):
-        write_game(tmp_path / "game.json", game(**overrides))
     with pytest.raises(ValueError, match=error):
         write_release(tmp_path / "rel", SAMPLES, manifest(**overrides))
 

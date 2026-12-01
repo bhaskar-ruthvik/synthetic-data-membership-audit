@@ -30,10 +30,8 @@ LABELS = tuple(sorted(GROUPS))
 LABEL_SCORE_NOTE = "label scores are summed log-probabilities, not normalised for label length"
 
 # Utility: a student's topic accuracy on real held-out Banking77 messages (the test pool, which
-# no other stage reads and which is never used for tuning). It is the axis on which generation
-# methods are compared: each method's n (or epsilon for DP) is chosen so that its students fall
-# in one shared accuracy band. The zero-shot base model and a student trained on real private
-# records bracket that band.
+# no other stage reads and which is never used for tuning). The zero-shot base model and a
+# student trained on real private records of the same size as one release are the references.
 
 
 # Accuracy over the 8 labels, and per label, since the labels are unbalanced.
@@ -128,15 +126,6 @@ def real_release(
         config={**config_to_dict(config), "real": {"records_per_prompt": per_prompt}},
     )
     return write_release(out_dir, samples, manifest)
-
-
-# Methods whose students fall in the accuracy band, with the settings that put them there.
-def matched(rows: Sequence[dict], low: float, high: float) -> dict[str, list[dict]]:
-    out: dict[str, list[dict]] = {}
-    for row in rows:
-        if low <= row["accuracy"] <= high:
-            out.setdefault(row["method"], []).append(row)
-    return out
 
 
 def _evaluate(scorer: Scorer, config: Config) -> dict:

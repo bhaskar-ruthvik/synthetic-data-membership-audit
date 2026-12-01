@@ -1,40 +1,192 @@
 # Do Few-Shot Demonstrations Leak through Distillation? Auditing Synthetic Data and Student Models
 > CSCE 689: Special Topics in AI Security and Privacy - Course Project
 
-Organizations increasingly generate synthetic training data by prompting a large language model with
-private records as few-shot demonstrations, then release the resulting dataset or a student model
-distilled from it. Prior membership inference work assumes query or logit access to the prompted
-model, so it remains unclear whether demonstrations leak when only the dataset or student is
-released. We propose a membership audit of such releases under a release-only threat model, in
-which the adversary sees only the released artifact, the generation instructions, and public
-resources. To separate leakage by verbatim copying from leakage beyond copying, we also attack
-copy-filtered releases and further compare leakage through the dataset with leakage through a
-student trained on it, measuring whether distillation amplifies or reduces exposure. Finally, we
-compare five generation methods (a copy filter, an attack-matched filter, paraphrased
-demonstrations, a task description only, and differentially private generation) at matched student
-accuracy, evaluating filters against an adversary who knows them.
+Organizations generate synthetic training data by prompting a large language model with private
+records as few-shot demonstrations, then release the dataset or a student model distilled from it.
+This repository audits such releases with membership inference under a release-only threat model:
+the adversary sees only the released dataset (or student), the generation instruction and public
+resources, and asks whether a candidate record was one of the demonstrations. It also measures
+five generation methods meant to reduce the leak (a copy filter, an attack-matched filter,
+paraphrased demonstrations, a task description only, and differentially private generation),
+each against an adversary who knows the method, with the accuracy of the students they produce.
+
+![Setting](docs/figures/setup.png)
+
+## Results
+
+AUROC with 95% bootstrap intervals; chance is 0.5. Banking77, Qwen3-8B teacher, Qwen3-0.6B student.
+
+![Attacks at n = 16](docs/figures/attacks.png)
+
+Release LiRA AUROC falls with the number of demonstrations: 0.598 at n = 4, 0.560 at n = 16
+(50 games each) and 0.535 at n = 64 (13 games). Defenses at n = 16, 5 games each:
+
+| Condition | Release LiRA AUROC | Student accuracy |
+|---|---|---|
+| No defense | 0.567 | 0.642 |
+| Copy filter | 0.562 | 0.628 |
+| Attack-matched filter, 34% kept / random drop | 0.554 / 0.561 | 0.524 / 0.542 |
+| Paraphrased demonstrations | 0.563 | 0.626 |
+| Task description only | 0.512 | 0.586 |
+| DP, ε ≈ 12.7 / 7.7 / 5.4 (own game) | 0.502 / 0.506 / 0.506 | 0.686 / 0.717 / 0.696 |
+| References: real records (n = 16 size / DP size), zero-shot base | | 0.771 / 0.840, 0.179 |
+
+![Defenses](docs/figures/defenses.png)
+
 
 ## Setup
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.12.
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.12. Dependencies are pinned in `uv.lock`.
+Run every command from the repository root.
 
 ```bash
-uv sync                # creates .venv from uv.lock
-uv run pytest          # tests
-uv run ruff check .    # lint
-uv run ruff format .   # format
+uv sync                    # creates .venv from uv.lock
+uv run pytest              # fast tests
+uv run pytest -m slow      # tests that load Qwen3-0.6B
+uv run ruff check . && uv run ruff format --check .
 ```
+
+Banking77 (`PolyAI/banking77`, train and test merged, near-duplicates collapsed) is split once
+into four disjoint pools: private 50%, shadow 30%, dev 10%, test 10%. Pools are built on first
+use. All runs use seed 0.
+
+### Quick run on a laptop
+
+`dev_small` uses Qwen3-0.6B as teacher and student, one game of 8 prompts at n = 4 and 8 shadow
+releases, and writes to `data/` and `results/dev_small/`. Only its AUROC is meaningful: it has
+too few non-members for a TPR at 1% FPR.
+
+```bash
+uv run python -m dleak.run configs/dev_small.yaml             # release attacks
+uv run python -m dleak.run configs/dev_small.yaml students    # student attacks
+```
+
+### Full runs
+
+The other configs write to `${DLEAK_ROOT}/data` and `${DLEAK_ROOT}/results/<name>` and fail if
+`DLEAK_ROOT` is unset. Each stage is one command:
+
+```bash
+export DLEAK_ROOT=/path/to/dleak
+# plain generation, copy filter, attack-matched filter, random drop, canaries
+uv run python -m dleak.run configs/<name>.yaml [students]
+# paraphrase, task description, number sequences, DP
+uv run python -m dleak.generation.methods configs/<name>.yaml [students]
+# student accuracy: every target student in a directory, the zero-shot base model, or a
+# student trained on real private records of the same size as one release
+uv run python -m dleak.eval.utility configs/<name>.yaml $DLEAK_ROOT/results/<name>/students
+uv run python -m dleak.eval.utility configs/<name>.yaml base
+uv run python -m dleak.eval.utility configs/<name>.yaml real
+```
+
+Every stage resumes: finished shards, releases, shadow releases and students are reused, so an
+interrupted job can be resubmitted as it is.
+
+### On a Slurm cluster
+
+All reported runs used the TAMU VISION cluster, one NVIDIA H200 (141 GB), 14 CPU cores and
+200 GB RAM per job. Compute nodes have no internet access and no uv. On a login node, with the
+same `DLEAK_ROOT` and `HF_HOME` the job uses (`scripts/vision/run.sbatch` defaults them to
+`/scratch/user/$USER/dleak` and `/scratch/user/$USER/hf_cache`):
+
+```bash
+uv sync
+export DLEAK_ROOT=/scratch/user/$USER/dleak HF_HOME=/scratch/user/$USER/hf_cache
+uv run python -m dleak.data.banking77 configs/plain_n16.yaml       # builds the pools
+uv run hf download Qwen/Qwen3-8B && uv run hf download Qwen/Qwen3-0.6B
+```
+
+Then submit one stage per job. `DLEAK_MODULE` picks the entry point (default `dleak.run`), and
+the default time limit is 12 h:
+
+```bash
+sbatch --chdir=$PWD scripts/vision/run.sbatch configs/<name>.yaml [students]
+sbatch --chdir=$PWD --export=ALL,DLEAK_MODULE=dleak.generation.methods \
+    scripts/vision/run.sbatch configs/<name>.yaml [students]
+sbatch --chdir=$PWD --time=04:00:00 --export=ALL,DLEAK_MODULE=dleak.eval.utility \
+    scripts/vision/run.sbatch configs/<name>.yaml base
+```
+
+## Reproducing the results
+
+The release stage writes `results/<name>/metrics.json` and `scores.npz`; the student stage
+writes `results/<name>/students/metrics.json`; `dleak.eval.utility` writes `utility.json` in each
+student's directory, `utility_zero_shot.json` (base) and `real_student/utility.json` (real).
+Times are wall clock on one H200; run the plain conditions first, since the others reuse their
+releases or shadow releases.
+
+| Result | Configs | Entry point | Time |
+|---|---|---|---|
+| Attacks on release and students, n = 4 and 16 (50 games) | `students_n4`, `students_n16` | `dleak.run`, then `students` | 2-3 h per stage |
+| Attacks by n (2, 5 and 13 games) | `plain_n4`, `plain_n16`, `plain_n64` | `dleak.run` [`students`] | 2-3 h per stage |
+| Copy filter (reuses the plain releases) | `plain_n{4,16,64}_filtered` | `dleak.run` | minutes |
+| Attack-matched filter and random drop, tau in {4, 32, 64, 128, 256} (reuse `plain_n16`) | `plain_n16_matched_*`, `plain_n16_random_*` | `dleak.run` | 10-30 min each |
+| Same on students, tau = 32 (reuse `students_n16`) | `students_n16_matched_32`, `students_n16_random_32` | `dleak.run` [`students`] | 2 h per stage |
+| Paraphrased demonstrations | `paraphrase_n16` | `dleak.generation.methods` [`students`] | 1.5 h per stage |
+| Task description only | `task_description_n16` | `dleak.generation.methods` [`students`] | 1 h per stage |
+| DP generation, sigma in {4, 6, 8} (resubmit, or pass `--time`) | `dp_m40_sigma{4,6,8}` | `dleak.generation.methods` [`students`] | 25-28 h, then 5-8 h |
+| Number-sequence stress test and its control (release only) | `numbers_n16`, `numbers_n16_control` | `dleak.generation.methods` | 2.5-3.5 h |
+| Planted canaries (reuse `students_n16` shadows) | `canaries_n16` | `dleak.run` | under 1 h |
+| Student accuracy | any of the above | `dleak.eval.utility` | 5-50 min |
+| Accuracy references: real records (320 for `plain_n16`, 512 for `dp_m40_sigma4`) and zero-shot | `plain_n16`, `dp_m40_sigma4` | `dleak.eval.utility ... real` / `base` | minutes |
+
+Paired differences between two conditions scored on the same candidates (a filter and its random
+drop, or a defense and the plain release), with 95% intervals:
+
+```bash
+R=$DLEAK_ROOT/results
+uv run python -m dleak.eval.compare $R/plain_n16_matched_32 $R/plain_n16_random_32
+uv run python -m dleak.eval.compare $R/students_n16_matched_32/students $R/students_n16/students
+```
+
+## Method
+
+![Likelihood attack](docs/figures/attack.png)
+
+- **Membership game.** Each prompt holds n private records of one topic, and no record is used
+  twice in a game. Non-members are drawn from the same private pool; prompts and non-members
+  cycle through the 8 topics. A condition pools several games. DP prompts instead draw from a
+  pool of 192 records per topic (`game.n` is the pool size).
+- **Copy attack.** The longest word run (up to 32) a candidate shares with any released sample of
+  its topic.
+- **Likelihood attack.** How much more likely the 20 most similar released samples (TF-IDF, same
+  topic) are under the public teacher with the candidate as the last demonstration than with a
+  public record of the same topic. **LiRA** compares this with the candidate's value on 32 shadow
+  releases generated by the same method from the shadow pool, which cannot contain it; filters
+  are applied to the shadow releases too.
+- **Student attacks.** The student's log-likelihood of the candidate's training example (message,
+  topic and end token) minus the base model's, its LiRA version against 32 shadow students, and
+  every release attack applied to text the student generates (as many samples as its training
+  set, same sampling settings as the release).
+- **Metrics.** AUROC, and TPR at 1% FPR. Each game is split in half, members and non-members
+  alike; the threshold is set on the first half's non-members and read on the second half.
+  95% bootstrap intervals (1,000 draws) resample members by prompt and non-members individually;
+  on students, whole games are resampled. We count a result as leakage when the AUROC interval
+  excludes 0.5 and the TPR lower bound is above 1%.
+- **Control.** Every attack is also scored with membership shuffled within each topic
+  (`shuffled_label_control` in `metrics.json`); it stays at chance.
+- **DP.** Tang et al. (2024): every token is a noisy vote over 40 one-shot prompts drawn from the
+  pool, with 64 samples of up to 32 tokens per pool. The planned ε is an upper bound at δ = 1e-5.
+
+| Setting | Value |
+|---|---|
+| Teacher sampling | temperature 1.0, top-p 0.95, up to 64 new tokens, 16 samples per prompt |
+| Game size (n = 16, defenses) | 20 prompts (320 members) and 400 non-members per game, 5 games |
+| Game size (students, 50 games) | 24 prompts (384 members) and 40 non-members per game |
+| Likelihood attack | 20 nearest released samples per candidate, 32 shadow releases |
+| Student fine-tuning | LoRA r = 16, α = 32, dropout 0.05; lr 2e-4, 3 epochs, batch 16, 128 tokens |
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `src/dleak/data/` | Banking77 loading, label grouping, deduplication, pools |
-| `src/dleak/generation/` | Prompts, teacher generation, generation methods, DP, number sequences |
-| `src/dleak/students/` | Student fine-tuning (LoRA), accuracy evaluation |
-| `src/dleak/attacks/` | Scorer and membership attacks |
-| `src/dleak/eval/` | Metrics, confidence intervals, controls, plots |
-| `configs/` | Experiment configs (`dev_small` runs on a laptop) |
-| `scripts/slurm/` | Job templates for GRACE / VISION |
-| `results/` | Run outputs (ignored by git; manifests are kept) |
-
+| `src/dleak/data/` | Banking77 loading, topic grouping, deduplication, pools, games, canaries |
+| `src/dleak/generation/` | Teacher generation, copy and attack-matched filters, paraphrase, task description, numbers, DP and its accountant |
+| `src/dleak/students/` | LoRA fine-tuning, student attacks |
+| `src/dleak/attacks/` | Scorer, copy and likelihood attacks, offline LiRA |
+| `src/dleak/eval/` | Metrics, bootstrap intervals, paired comparisons, student accuracy |
+| `src/dleak/run.py` | Release and student stages for plain generation, filters and canaries |
+| `configs/` | One config per condition, `dev_small*` for laptop runs, `pilot_n16` (timing pilot), `label_descriptions.yaml` (task description) |
+| `scripts/vision/` | Slurm job script |
+| `tests/` | Unit tests; `-m slow` loads a real model |
+| `docs/figures/` | Figures used in this README |
