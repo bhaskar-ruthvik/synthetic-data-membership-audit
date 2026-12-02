@@ -6,7 +6,7 @@ configs write to `data/` and `results/` in the repository; all others need `DLEA
 | Folder | Conditions |
 |---|---|
 | `dev/` | `dev_small*`: laptop runs with Qwen3-0.6B as teacher and student; `pilot_n16`: timing pilot |
-| `plain/` | Plain generation at n = 4, 16 and 64 (`plain_n*`), and the 50-game versions with students (`students_n*`) |
+| `plain/` | Plain generation at n = 4, 16 and 64 (`plain_n*`), the 50-game versions with students (`students_n*`), and plain_n16 with a Qwen3-1.7B student |
 | `copy_filter/` | Copy filter on the plain releases |
 | `matched_filter/` | Attack-matched filter (`*_matched_<tau>`) and its random-drop control (`*_random_<tau>`) on the plain_n16 and students_n16 releases |
 | `methods/` | Paraphrased demonstrations, task description only, and DP generation at sigma = 4, 6, 8 |

@@ -26,10 +26,16 @@ Release LiRA AUROC falls with the number of demonstrations: 0.598 at n = 4, 0.56
 | No defense | 0.567 | 0.642 |
 | Copy filter | 0.562 | 0.628 |
 | Attack-matched filter at tau = 32 (36% kept) / random drop | 0.552 / 0.555 | 0.524 / 0.542 |
+| Same at plain's release size (64 samples per prompt, tau = 64) / random drop | 0.571 / 0.566 | 0.631 / 0.643 |
 | Paraphrased demonstrations | 0.563 | 0.626 |
 | Task description only | 0.512 | 0.586 |
-| DP, ε ≈ 12.7 / 7.7 / 5.4 (own game) | 0.502 / 0.506 / 0.506 | 0.686 / 0.717 / 0.696 |
+| DP, ε ≈ 12.7 / 7.7 / 5.4 (192-record pool per topic) | 0.502 / 0.506 / 0.506 | 0.686 / 0.717 / 0.696 |
+| Plain generation from the same 192-record pool | 0.510 | 0.615 |
 | References: real records (n = 16 size / DP size), zero-shot base | | 0.771 / 0.840, 0.179 |
+
+With a Qwen3-1.7B student on the plain n = 16 release, student LiRA AUROC is 0.524 (0.528 with
+0.6B; the paired difference is not significant) and accuracy 0.668 (real records 0.817, zero-shot
+0.210).
 
 ![Defenses](docs/figures/defenses.png)
 
@@ -94,6 +100,7 @@ uv sync
 export DLEAK_ROOT=/scratch/user/$USER/dleak HF_HOME=/scratch/user/$USER/hf_cache
 uv run python -m dleak.data.banking77 configs/plain/plain_n16.yaml # builds the pools
 uv run hf download Qwen/Qwen3-8B && uv run hf download Qwen/Qwen3-0.6B
+uv run hf download Qwen/Qwen3-1.7B                                  # 1.7B student only
 ```
 
 Then submit one stage per job. `DLEAK_MODULE` picks the entry point (default `dleak.run`), and
@@ -122,6 +129,9 @@ releases or shadow releases.
 | Copy filter (reuses the plain releases) | `plain_n{4,16,64}_filtered` | `dleak.run` [`students`] | minutes, then 1-1.5 h |
 | Attack-matched filter and random drop, tau in {4, 32, 64, 128, 256} (reuse `plain_n16`) | `plain_n16_matched_*`, `plain_n16_random_*` | `dleak.run` [`students`, tau = 32] | 10-30 min each, students 1-1.5 h |
 | Same on students, tau = 32 (reuse `students_n16`) | `students_n16_matched_32`, `students_n16_random_32` | `dleak.run` [`students`] | 2 h per stage |
+| Filter at plain's release size: 64 samples per prompt on the `plain_n16` game, then tau = 64 and its random drop | `plain_n16_s64`, then `plain_n16_s64_matched_64`, `plain_n16_s64_random_64` | `dleak.run` [`students`] | 1.5 h, then 1-1.5 h per stage |
+| Plain generation on the DP game (192 records per prompt) | `plain_n192` | `dleak.run` [`students`] | 5 h per stage |
+| Student size: Qwen3-1.7B student on the `plain_n16` releases | `plain_n16_student_1p7b` | `dleak.run ... students` | 1.5 h |
 | Paraphrased demonstrations | `paraphrase_n16` | `dleak.generation.methods` [`students`] | 1.5 h per stage |
 | Task description only | `task_description_n16` | `dleak.generation.methods` [`students`] | 1 h per stage |
 | DP generation, sigma in {4, 6, 8} (resubmit, or pass `--time`) | `dp_m40_sigma{4,6,8}` | `dleak.generation.methods` [`students`] | 25-28 h, then 5-8 h |
@@ -129,7 +139,7 @@ releases or shadow releases.
 | Planted canaries (reuse `students_n16` shadows) | `canaries_n16` | `dleak.run` | under 1 h |
 | Query-access reference (plain and paraphrased prompts) | `students_n4`, `students_n16`, `plain_n16`, `plain_n64`, `paraphrase_n16` | `dleak.attacks.query` | 1-3 h each |
 | Student accuracy | any of the above | `dleak.eval.utility` | 5-50 min |
-| Accuracy references: real records (320 for `plain_n16`, 512 for `dp_m40_sigma4`) and zero-shot | `plain_n16`, `dp_m40_sigma4` | `dleak.eval.utility ... real` / `base` | minutes |
+| Accuracy references: real records (320 for `plain_n16` and `plain_n16_student_1p7b`, 512 for `dp_m40_sigma4`) and zero-shot | `plain_n16`, `dp_m40_sigma4`, `plain_n16_student_1p7b` | `dleak.eval.utility ... real` / `base` | minutes |
 
 Paired differences between two conditions scored on the same candidates (a filter and its random
 drop, or a defense and the plain release), with 95% intervals:
