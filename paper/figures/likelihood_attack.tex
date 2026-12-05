@@ -1,0 +1,22 @@
+\documentclass{article}
+\input{style}
+\tikzset{num/.style={circle, draw=black!70, fill=white, inner sep=0pt, minimum size=4.2mm, font=\scriptsize\bfseries}}
+\begin{document}
+\savebox\fig{\begin{tikzpicture}
+\node[green, text width=34mm, minimum height=10mm] (px) at (-20mm,0) {Prompt with candidate \textit{x}\\[-1pt]{\scriptsize as the last demonstration}};
+\node[gray, text width=34mm, minimum height=10mm] (ps) at (20mm,0) {Same prompt, \textit{x} replaced\\[-1pt]{\scriptsize by a public record of its topic}};
+\node[blue, text width=44mm] (t) at (-12mm,-18mm) {Public teacher scores the 20 released samples most like \textit{x} under each prompt\\[2pt]{\scriptsize score: how much more likely they are with \textit{x}}};
+\node[red, text width=17mm] (y) at (29mm,-18mm) {Released\\[-1pt]dataset};
+\draw[arr] (px.south) -- (px.south |- t.north);
+\draw[arr] (ps.south) -- ++(0,-2.5mm) -| ($(t.north east)+(-5mm,0)$);
+\draw[arr] (y) -- (t);
+\node[purple, text width=44mm] (l) at (-12mm,-37mm) {Is \textit{x}'s score unusually high against releases that never saw \textit{x}?\\[2pt]{\scriptsize final score: offline LiRA}};
+\node[red, text width=17mm] (sh) at (29mm,-37mm) {32 shadow releases\\[-1pt]{\scriptsize same method, public records}};
+\draw[arr] (t) -- (l);
+\draw[arr] (sh) -- (l);
+\node[num] at (-41.5mm,0) {1};
+\node[num] at (-41.5mm,-18mm) {2};
+\node[num] at (-41.5mm,-37mm) {3};
+\end{tikzpicture}}
+\figpage
+\end{document}

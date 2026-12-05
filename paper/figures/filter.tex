@@ -1,0 +1,20 @@
+\documentclass{article}
+\input{style}
+\begin{document}
+\savebox\fig{\begin{tikzpicture}
+\node[red, text width=44mm] (rel) at (-14mm,0) {One prompt's release\\[-1pt]{\scriptsize \textit{n} records, 16 or 64 samples}};
+\node[blue, text width=44mm] (c) at (-14mm,-14mm) {Contribution of record \textit{d} to sample \textit{s}\\[1pt]{\scriptsize log \textit{p}(\textit{s} | prompt)}\\[-2pt]{\scriptsize − log \textit{p}(\textit{s} | prompt with \textit{d} replaced}\\[-2pt]{\scriptsize by a public record of the same intent)}};
+\node[yellow, text width=44mm] (e) at (-14mm,-28mm) {Exposure of \textit{d}\\[-1pt]{\scriptsize sum of its positive contributions}};
+\node[purple, text width=44mm] (q) at (-14mm,-41mm) {Any exposure \textgreater\ \textit{τ}?};
+\node[green, text width=44mm] (out) at (-14mm,-54mm) {Filtered release};
+\node[red, text width=22mm] (drop) at (27mm,-41mm) {Withhold the sample that adds most to the most exposed record};
+\draw[arr] (rel) -- (c);
+\draw[arr] (c) -- (e);
+\draw[arr] (e) -- (q);
+\draw[arr] (q) -- node[lbl, right] {no} (out);
+\draw[arr] (q) -- node[lbl, above] {yes} (drop);
+\draw[arr] (drop.north) |- node[lbl, above, pos=0.75] {recompute} (e.east);
+\node[note, text width=80mm, anchor=north west] at (-38mm,-60mm) {Random-drop control: the same number of samples kept per prompt, chosen at random. Shadow releases go through the same filter, so the attacker knows it and its threshold \textit{τ} (nats).};
+\end{tikzpicture}}
+\figpage
+\end{document}

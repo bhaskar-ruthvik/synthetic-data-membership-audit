@@ -20,3 +20,6 @@ slurm-*.out
 .DS_Store
 .vscode/
 .idea/
+
+# Slide versions of the figures
+paper/figures/deck_sources/

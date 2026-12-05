@@ -1,0 +1,21 @@
+\documentclass{article}
+\input{style}
+\begin{document}
+\savebox\fig{\begin{tikzpicture}
+\node[gray, text width=72mm] (pool) at (0,0) {Private pool\\[-1pt]{\scriptsize each game draws its members and non-members from it at random}};
+\node[green, text width=30mm] (mem) at (-16mm,-14mm) {Members\\[-1pt]{\scriptsize \textit{n} records per prompt}};
+\node[gray, text width=30mm] (non) at (21mm,-14mm) {Non-members\\[-1pt]{\scriptsize held out, same pool}};
+\node[red, text width=30mm] (rel) at (-16mm,-28mm) {Release\\[-1pt]{\scriptsize or its student}};
+\node[purple, text width=72mm] (att) at (0,-42mm) {Attack\\[-1pt]{\scriptsize one score per candidate record}};
+\node[yellow, text width=72mm] (eval) at (0,-55mm) {Threshold\\[-1pt]{\scriptsize set on half of each game's non-members; TPR read\\[-2pt]on members of the held-out half of the prompts}};
+\draw[arr] (pool.south -| mem) -- (mem);
+\draw[arr] (pool.south -| non) -- (non);
+\draw[arr] (mem) -- node[lbl, right] {prompts} (rel);
+\draw[arr] (rel) -- (rel |- att.north);
+\draw[arr] (non) -- node[lbl, right, align=left] {candidates,\\unlabeled} (non |- att.north);
+\draw[arr] (mem.west) -- ++(-4mm,0) coordinate (k) -- node[lbl, rotate=90, above, align=center] {candidates, unlabeled} (k |- att.north);
+\draw[arr] (att) -- (eval);
+\node[note, text width=78mm, align=center, anchor=north] at (0,-61mm) {Repeated over 5, 13 or 50 games drawn at random from the pool. 95\% intervals resample members by prompt, since members of a prompt are correlated, and whole games for students.};
+\end{tikzpicture}}
+\figpage
+\end{document}

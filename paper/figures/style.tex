@@ -1,0 +1,36 @@
+% Paper figures: drawn at final size (single column 88 mm, two columns 181 mm), 8 pt text.
+\usepackage{amsmath}
+\usepackage{fontspec}
+\setmainfont{Helvetica}\setsansfont{Helvetica}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds,shadows}
+\definecolor{blueF}{HTML}{DAE8FC}\definecolor{blueD}{HTML}{6C8EBF}
+\definecolor{greenF}{HTML}{D5E8D4}\definecolor{greenD}{HTML}{82B366}
+\definecolor{yellowF}{HTML}{FFF2CC}\definecolor{yellowD}{HTML}{D6B656}
+\definecolor{redF}{HTML}{F8CECC}\definecolor{redD}{HTML}{B85450}
+\definecolor{purpleF}{HTML}{E1D5E7}\definecolor{purpleD}{HTML}{9673A6}
+\definecolor{grayF}{HTML}{F5F5F5}\definecolor{grayD}{HTML}{666666}
+\tikzset{
+  every picture/.style={line width=0.6pt, font=\footnotesize},
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=8mm, inner sep=3pt},
+  blue/.style={box, fill=blueF, draw=blueD},
+  green/.style={box, fill=greenF, draw=greenD},
+  yellow/.style={box, fill=yellowF, draw=yellowD},
+  red/.style={box, fill=redF, draw=redD},
+  purple/.style={box, fill=purpleF, draw=purpleD},
+  gray/.style={box, fill=grayF, draw=grayD},
+  arr/.style={-{Stealth[length=1.8mm]}, draw=black!75},
+  darr/.style={arr, dashed},
+  lbl/.style={font=\scriptsize, text=black!70, align=center},
+  note/.style={font=\scriptsize, text=black!70, align=left},
+  sub/.style={font=\scriptsize},
+}
+\hyphenpenalty=10000
+\newsavebox\fig
+\newcommand{\figpage}{%
+  \pagewidth=\dimexpr\wd\fig+4pt\relax
+  \pageheight=\dimexpr\ht\fig+\dp\fig+4pt\relax
+  \hoffset=-1in \voffset=-1in \oddsidemargin=2pt \topmargin=2pt
+  \headheight=0pt \headsep=0pt \textwidth=\wd\fig \textheight=\dimexpr\ht\fig+\dp\fig+1pt\relax
+  \parindent=0pt \pagestyle{empty}\hyphenpenalty=10000\relax%
+  \usebox\fig}

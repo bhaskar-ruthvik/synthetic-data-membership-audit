@@ -33,9 +33,10 @@ Release LiRA AUROC falls with the number of demonstrations: 0.598 at n = 4, 0.56
 | Plain generation from the same 192-record pool | 0.510 | 0.615 |
 | References: real records (n = 16 size / DP size), zero-shot base | | 0.771 / 0.840, 0.179 |
 
-With a Qwen3-1.7B student on the plain n = 16 release, student LiRA AUROC is 0.524 (0.528 with
-0.6B; the paired difference is not significant) and accuracy 0.668 (real records 0.817, zero-shot
-0.210).
+With a Qwen3-1.7B student on the n = 16 releases (50 games), student LiRA AUROC is 0.527 against
+0.513 with 0.6B (paired +0.014 [+0.001, +0.028]), while LiRA on the student's text is unchanged
+(0.541 for both; paired +0.000 [-0.008, +0.009]). Accuracy is 0.687 against 0.652 (real records
+0.817, zero-shot 0.210, 5-game references).
 
 ![Defenses](docs/figures/defenses.png)
 
@@ -132,6 +133,7 @@ releases or shadow releases.
 | Filter at plain's release size: 64 samples per prompt on the `plain_n16` game, then tau = 64 and its random drop | `plain_n16_s64`, then `plain_n16_s64_matched_64`, `plain_n16_s64_random_64` | `dleak.run` [`students`] | 1.5 h, then 1-1.5 h per stage |
 | Plain generation on the DP game (192 records per prompt) | `plain_n192` | `dleak.run` [`students`] | 5 h per stage |
 | Student size: Qwen3-1.7B student on the `plain_n16` releases | `plain_n16_student_1p7b` | `dleak.run ... students` | 1.5 h |
+| Same over 50 games (reuses the `students_n16` releases) | `students_n16_student_1p7b` | `dleak.run ... students` | 3.5 h |
 | Paraphrased demonstrations | `paraphrase_n16` | `dleak.generation.methods` [`students`] | 1.5 h per stage |
 | Task description only | `task_description_n16` | `dleak.generation.methods` [`students`] | 1 h per stage |
 | DP generation, sigma in {4, 6, 8} (resubmit, or pass `--time`) | `dp_m40_sigma{4,6,8}` | `dleak.generation.methods` [`students`] | 25-28 h, then 5-8 h |
@@ -206,7 +208,7 @@ uv run python -m dleak.eval.compare $R/students_n16/query $R/students_n16 \
 | `src/dleak/data/` | Banking77 loading, topic grouping, deduplication, pools, games, canaries |
 | `src/dleak/generation/` | Teacher generation, copy and attack-matched filters, paraphrase, task description, numbers, DP and its accountant |
 | `src/dleak/students/` | LoRA fine-tuning, student attacks |
-| `src/dleak/attacks/` | Scorer, copy and likelihood attacks, offline LiRA |
+| `src/dleak/attacks/` | Scorer, copy and likelihood attacks, offline LiRA, query-access reference attacks |
 | `src/dleak/eval/` | Metrics, bootstrap intervals, paired comparisons, student accuracy |
 | `src/dleak/run.py` | Release and student stages for plain generation, filters and canaries |
 | `src/dleak/{config,io,runtime,text}.py` | Config loading, pool and release files, devices and model loading, word runs and n-grams |
@@ -214,3 +216,4 @@ uv run python -m dleak.eval.compare $R/students_n16/query $R/students_n16 \
 | `scripts/vision/` | Slurm job script |
 | `tests/` | Unit tests; `-m slow` loads a real model |
 | `docs/figures/` | Figures used in this README |
+| `paper/figures/` | Report figures: LaTeX sources, `forests.py` and `tau_sweep.py` (run from that folder) and the metrics they read (`metrics_dump.json`) |

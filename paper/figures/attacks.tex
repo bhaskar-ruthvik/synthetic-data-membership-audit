@@ -1,0 +1,37 @@
+\documentclass{article}\input{style}\begin{document}\savebox\fig{\begin{tikzpicture}[x=1mm,y=1mm]
+\node[anchor=west,font=\footnotesize\bfseries] at (-36,0) {Synthetic release};
+\node[anchor=west,font=\footnotesize] at (-34,-4.4) {Copy};
+\draw[grayD,line width=0.7pt] (8.00,-4.4) -- (18.40,-4.4);
+\fill[grayD] (13.20,-4.40) circle (0.75);
+\node[anchor=west,font=\footnotesize] at (-34,-8.8) {Likelihood};
+\draw[blueD,line width=0.7pt] (20.80,-8.8) -- (33.20,-8.8);
+\fill[blueD] (26.80,-8.80) circle (0.75);
+\node[anchor=west,font=\footnotesize] at (-34,-13.200000000000001) {Likelihood + LiRA};
+\draw[blueD,line width=0.7pt] (25.60,-13.200000000000001) -- (38.40,-13.200000000000001);
+\fill[blueD] (32.00,-13.20) circle (0.75);
+\node[anchor=west,font=\footnotesize\bfseries] at (-36,-17.6) {Student model};
+\node[anchor=west,font=\footnotesize] at (-34,-22.0) {Likelihood};
+\draw[purpleD,line width=0.7pt] (10.80,-22.0) -- (18.40,-22.0);
+\fill[purpleD] (14.40,-22.00) circle (0.75);
+\node[anchor=west,font=\footnotesize] at (-34,-26.4) {Likelihood + LiRA};
+\draw[purpleD,line width=0.7pt] (9.20,-26.4) -- (16.80,-26.4);
+\fill[purpleD] (13.20,-26.40) circle (0.75);
+\node[anchor=west,font=\footnotesize\bfseries] at (-36,-30.799999999999997) {Student text};
+\node[anchor=west,font=\footnotesize] at (-34,-35.199999999999996) {Copy};
+\draw[grayD,line width=0.7pt] (7.20,-35.199999999999996) -- (15.60,-35.199999999999996);
+\fill[grayD] (11.60,-35.20) circle (0.75);
+\node[anchor=west,font=\footnotesize] at (-34,-39.599999999999994) {Likelihood};
+\draw[greenD!80!black,line width=0.7pt] (16.40,-39.599999999999994) -- (24.00,-39.599999999999994);
+\draw[greenD!80!black,fill=white,line width=0.6pt] (20.40,-39.60) circle (0.75);
+\node[anchor=west,font=\footnotesize] at (-34,-43.99999999999999) {Likelihood + LiRA};
+\draw[greenD!80!black,line width=0.7pt] (20.80,-43.99999999999999) -- (28.80,-43.99999999999999);
+\draw[greenD!80!black,fill=white,line width=0.6pt] (24.40,-44.00) circle (0.75);
+\draw[black!50,dashed] (8.00,2) -- (8.00,-46.19999999999999);
+\node[lbl,above] at (8.00,1.5) {chance};
+\draw[black!60] (0,-46.19999999999999) -- (48,-46.19999999999999);
+\draw[black!60] (0.00,-46.19999999999999) -- ++(0,-0.9) node[below,font=\scriptsize] {0.48};
+\draw[black!60] (16.00,-46.19999999999999) -- ++(0,-0.9) node[below,font=\scriptsize] {0.52};
+\draw[black!60] (32.00,-46.19999999999999) -- ++(0,-0.9) node[below,font=\scriptsize] {0.56};
+\draw[black!60] (48.00,-46.19999999999999) -- ++(0,-0.9) node[below,font=\scriptsize] {0.60};
+\node[font=\footnotesize] at (24.0,-53.19999999999999) {AUROC, 95\% interval (\textit{n} = 16, 50 games)};
+\end{tikzpicture}}\figpage\end{document}

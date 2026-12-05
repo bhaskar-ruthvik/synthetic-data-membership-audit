@@ -1,0 +1,21 @@
+\documentclass{article}
+\input{style}
+\begin{document}
+\savebox\fig{\begin{tikzpicture}
+\node[gray, text width=44mm] (pool) at (-12mm,0) {Private records of one topic\\[-1pt]{\scriptsize 192 records}};
+\node[green, text width=44mm, double copy shadow={shadow xshift=1.2mm, shadow yshift=-1.2mm}] (p) at (-12mm,-15mm) {40 one-shot prompts\\[-1pt]{\scriptsize each: one random record + text so far}};
+\node[blue, text width=22mm] (pub) at (28mm,-15mm) {Public prompt\\[-1pt]{\scriptsize no records}};
+\node[blue, text width=44mm] (t) at (-12mm,-31mm) {Teacher's next-token distribution under each prompt\\[-1pt]{\scriptsize each prompt spreads one vote over the shortlist}};
+\node[gray, text width=22mm] (short) at (28mm,-31mm) {Shortlist\\[-1pt]{\scriptsize the public prompt's top 100 tokens, plus stop tokens}};
+\node[red, text width=44mm] (n) at (-12mm,-45mm) {Add noise to each token's votes;\\[-1pt]pick the token with the most};
+\node[purple, text width=44mm] (w) at (-12mm,-58mm) {Append the token to the text;\\[-1pt]draw 40 new records};
+\draw[arr] (pool) -- node[lbl, right] {draw 40 at random} (p);
+\draw[arr] (p) -- (t);
+\draw[arr] (pub) -- (short);
+\draw[arr] (short) -- (t);
+\draw[arr] (t) -- (n);
+\draw[arr] (n) -- (w);
+\draw[arr] (w.west) -- ++(-4mm,0) |- node[lbl, rotate=90, above, pos=0.25] {repeat, up to 32 tokens} (p.west);
+\end{tikzpicture}}
+\figpage
+\end{document}

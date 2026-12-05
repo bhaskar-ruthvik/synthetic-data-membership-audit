@@ -1,0 +1,23 @@
+\documentclass{article}
+\input{style}
+\begin{document}
+\savebox\fig{\begin{tikzpicture}[node distance=11mm]
+\node[gray] (pool) {Private records\\[-1pt]{\scriptsize Banking77 queries}};
+\node[yellow, right=of pool] (prompt) {Few-shot prompt\\[-1pt]{\scriptsize instruction + \textit{n} records}};
+\node[blue, right=of prompt] (teacher) {Teacher\\[-1pt]{\scriptsize Qwen3-8B}};
+\node[red, right=of teacher] (release) {Synthetic release\\[-1pt]{\scriptsize 16 or 64 samples per prompt}};
+\node[red, right=of release] (student) {Student\\[-1pt]{\scriptsize Qwen3-0.6B or 1.7B, LoRA}};
+\draw[arr] (pool) -- (prompt);
+\draw[arr] (prompt) -- (teacher);
+\draw[arr] (teacher) -- node[lbl, above] {sample} (release);
+\draw[arr] (release) -- node[lbl, above] {fine-tune} (student);
+\coordinate (aw) at ($(teacher.west)+(0,-21mm)$);\coordinate (ae) at ($(student.east)+(0,-21mm)$);
+\node[purple, fit=(aw)(ae), inner sep=0pt, minimum height=11mm] (attbox) {};
+\node[align=center] at (attbox) {Attacker\\[-1pt]{\scriptsize knows the teacher, the instruction and the method;}\\[-2pt]{\scriptsize holds public records from the same distribution}};
+\draw[darr, draw=purpleD] (release.south |- attbox.north) -- node[lbl, right] {surface 1: release} (release.south);
+\draw[darr, draw=purpleD] (student.south |- attbox.north) -- node[lbl, right, align=left] {surface 2: student\\or its text} (student.south);
+\draw[arr, densely dotted, draw=black!45] (teacher.south |- attbox.north) -- node[lbl, right, align=left] {query access\\(reference only)} (teacher.south);
+\node[note, anchor=north west] at ($(pool.south west)+(0,-8mm)$) {\textbf{Published:} the release and the\\instruction, possibly the student.\\[2pt]\textbf{Not published:} which records\\were in the prompts.};
+\end{tikzpicture}}
+\figpage
+\end{document}
