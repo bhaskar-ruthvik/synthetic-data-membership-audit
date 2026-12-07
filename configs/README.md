@@ -14,3 +14,7 @@ configs write to `data/` and `results/` in the repository; all others need `DLEA
 | `checks/` | Planted canaries and the number-sequence stress test with its control |
 
 `label_descriptions.yaml` holds the topic descriptions used by the task-description method.
+
+## Method
+
+We compare all methods at matched utility by training every student on the same amount of data, as release size is a main driver of student accuracy and we report each student's accuracy to check how well this holds. This way, we ensure the differences observed in leakage are not simply due to the differences in the size of the data each student was trained on. For the attack-matched filter, we generate four times the total samples in the release and filter them down to the release size. As DP requires a larger pool of records, we compare it only with plain generation on the same pool.
